@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAMF Deals</title>
+<meta name="description" content="Greysteel MAMF: multifamily sales of 5+ unit buildings in DC, Maryland, Virginia, West Virginia and Pennsylvania.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181C'/%3E%3Cpath d='M8 23V10l8 7 8-7v13' fill='none' stroke='%23F6F5F1' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="app.css?v=1" rel="stylesheet">
+</head>
+<body>
+<div id="progress" aria-hidden="true"></div>
+
+<!-- sign-in -->
+<section id="gate" class="gate" hidden>
+  <div class="gate-in">
+    <div class="wordmark lg">MAMF <span>Deals</span></div>
+    <p class="gate-lede">Every recorded sale of a 5+ unit apartment building in DC, Maryland, Virginia, West Virginia and Pennsylvania since 2019.</p>
+    <button id="gateBtn" class="btn primary">Sign in with Microsoft</button>
+    <p id="gateMsg" class="gate-msg" role="status"></p>
+    <p class="gate-foot">Greysteel staff only. Sales data is licensed from CoStar and stays behind sign-in.</p>
+  </div>
+</section>
+
+<header class="top" id="top" hidden>
+  <a class="wordmark" href="#/" aria-label="MAMF Deals, home">MAMF <span>Deals</span></a>
+  <nav class="topnav" aria-label="Sections">
+    <a href="#/" data-nav="atlas">Markets</a>
+    <a href="#/sales" data-nav="sales">All sales</a>
+    <a href="#/owners" data-nav="owners">Owners</a>
+  </nav>
+  <div class="top-search">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Address, property, buyer, seller, broker" aria-label="Search sales and owners">
+    <kbd>/</kbd>
+    <div id="qres" class="qres" role="listbox" hidden></div>
+  </div>
+  <button id="importBtn" class="btn">Add CoStar export</button>
+  <div class="user" id="userWrap">
+    <button id="userBtn" class="avatar" aria-haspopup="true" aria-expanded="false"></button>
+    <div id="userMenu" class="menu" hidden>
+      <div class="menu-who"><b id="umName"></b><span id="umEmail"></span></div>
+      <button class="menu-item" id="histBtn">Import history</button>
+      <button class="menu-item" id="signOut">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<main id="app" tabindex="-1"></main>
+
+<aside id="drawer" class="drawer" aria-hidden="true" tabindex="-1">
+  <button class="drawer-x" id="drawerX" aria-label="Close">
+    <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+  </button>
+  <div id="drawerBody"></div>
+</aside>
+<div id="scrim" class="scrim" hidden></div>
+
+<dialog id="imp" class="dlg" aria-labelledby="impTitle"></dialog>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script src="app.js?v=1"></script>
+<script>
+/* ---- presence: who is on the tools right now, and for how long ----
+   While this page is visible and someone has used the mouse or keyboard in
+   the last five minutes, it checks in with the sign-in Worker about once a
+   minute. Nothing is sent from a hidden tab, a locked screen or an idle page,
+   or before sign-in. Admins see the result in GreyHub's analytics. The same
+   block is on every site behind this sign-in; only SITE differs. */
+(function(){
+  var SITE = "mamfdeals";
+  var API = "https://hap-update.mrareshide.workers.dev";
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;   /* no check-ins from a local preview */
+  var IDLE = 5 * 60 * 1000, EVERY = 60 * 1000;
+  var lastInput = Date.now(), lastSent = 0, refused = null;
+  ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "scroll"].forEach(function(t){
+    window.addEventListener(t, function(){ lastInput = Date.now(); }, { passive:true, capture:true });
+  });
+  function checkIn(){
+    if (document.visibilityState !== "visible") return;
+    var now = Date.now();
+    if (now - lastInput > IDLE || now - lastSent < EVERY - 5000) return;
+    var t = null;
+    try { t = localStorage.getItem("hap_session"); } catch (e) {}
+    if (!t || t === refused) return;           /* signed out, or this token has expired */
+    lastSent = now;
+    fetch(API + "/presence", {
+      method:"POST", keepalive:true,
+      headers:{ Authorization:"Bearer " + t, "Content-Type":"application/json" },
+      body:JSON.stringify({ site:SITE })
+    }).then(function(r){ if (r.status === 401) refused = t; }).catch(function(){});
+  }
+  setInterval(checkIn, 15000);
+  document.addEventListener("visibilitychange", checkIn);
+  setTimeout(checkIn, 4000);
+})();
+</script>
+</body>
+</html>
