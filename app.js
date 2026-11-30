@@ -331,12 +331,19 @@ function groupBy(rows, fn) {
 /* PERIODS: a rolling window ending at the newest sale date (12m, 24m), year to date, or a calendar
    year. A filter has either p (one of these) or a year range y0-y1. */
 var PERIODS = [{k: "12m", label: "Last 12 months", short: "12 mo"}, {k: "24m", label: "Last 24 months", short: "24 mo"}, {k: "ytd", label: "Year to date", short: "YTD"}];
+function dateRange(p) {
+  var m = /^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/.exec(p || "");
+  return m && !isNaN(Date.parse(m[1])) && !isNaN(Date.parse(m[2])) && m[1] <= m[2] ? [m[1], m[2]] : null;
+}
 function isoMinus(iso, days) { return new Date(Date.parse(iso) - days * 864e5).toISOString().slice(0, 10); }
 function winOf(p) {
   var b = D.asOf, y = +b.slice(0, 4);
   if (p === "12m" || p === "24m") { var d = p === "12m" ? 365 : 730, a = isoMinus(b, d); return {a: a, b: b, pa: isoMinus(a, d), pb: a, label: p === "12m" ? "Last 12 months" : "Last 24 months"}; }
   if (p === "ytd") return {a: (y - 1) + "-12-31", b: b, pa: (y - 2) + "-12-31", pb: (y - 1) + b.slice(4), label: y + " to date"};
   if (/^\d{4}$/.test(p || "")) return {a: (+p - 1) + "-12-31", b: p + "-12-31", pa: (+p - 2) + "-12-31", pb: (+p - 1) + "-12-31", label: String(p)};
+  /* a custom range from the Markets date pickers, "from..to" inclusive; the prior period is as many days just before */
+  var cr = dateRange(p);
+  if (cr) { var a2 = isoMinus(cr[0], 1), len = Math.round((Date.parse(cr[1]) - Date.parse(a2)) / 864e5); return {a: a2, b: cr[1], pa: isoMinus(a2, len), pb: a2, label: "Custom dates"}; }
   return {a: "0000", b: "9999", pa: null, pb: null, label: "Since " + Y0};
 }
 function winText(w) { return w.pa ? fdate(isoMinus(w.a, -1), true) + " – " + fdate(w.b < D.asOf ? w.b : D.asOf, true) : fdate(Y0 + "-01-01", true) + " – " + fdate(D.asOf, true); }
@@ -440,7 +447,7 @@ function loadTopo() {
 function renderAtlas(app) {
   var page = h("div", {class: "page"}); app.appendChild(page);
   var ap = new URLSearchParams(parseHash().qs).get("p") || "12m";
-  if (!(PERIODS.some(function (x) { return x.k === ap; }) || ap === "all" || /^\d{4}$/.test(ap))) ap = "12m";
+  if (!(PERIODS.some(function (x) { return x.k === ap; }) || ap === "all" || /^\d{4}$/.test(ap) || dateRange(ap))) ap = "12m";
   V.ap = ap;
   var w = winOf(ap === "all" ? null : ap);
   /* the Markets page counts market sales, as the market pages do by default */
@@ -463,9 +470,36 @@ function renderAtlas(app) {
     b.onclick = function () { setAtlasPeriod(x.k); };
     seg.appendChild(b);
   });
-  var sel = h("select", {"aria-label": "Calendar year", class: /^\d{4}$/.test(ap) ? "on" : ""});
-  sel.innerHTML = '<option value="">Calendar year…</option>' + (function () { var o = ""; for (var y = D.y1; y >= Y0; y--) o += '<option value="' + y + '"' + (String(y) === ap ? " selected" : "") + ">" + y + (y === D.y1 ? " (to date)" : "") + "</option>"; return o; })();
-  sel.onchange = function () { if (sel.value) setAtlasPeriod(sel.value); };
+  /* From / To date pickers (Mason, 2026-11-30, in place of a calendar-year list): they always show the dates
+     in effect, and picking either sets a custom range */
+  var custom = !PERIODS.some(function (x) { return x.k === ap; }) && ap !== "all";
+  var minD = Y0 + "-01-01", maxD = D.asOf;
+  var fromV = ap === "all" ? minD : isoMinus(w.a, -1), toV = ap === "all" ? maxD : (w.b < maxD ? w.b : maxD);
+  var sel = h("div", {class: "drange" + (custom ? " on" : ""), role: "group", "aria-label": "Custom dates"},
+    '<input type="date" aria-label="From" min="' + minD + '" max="' + maxD + '" value="' + fromV + '"><span>to</span>' +
+    '<input type="date" aria-label="To" min="' + minD + '" max="' + maxD + '" value="' + toV + '">');
+  var dIn = sel.querySelectorAll("input"), kb = false;
+  var okD = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= minD && v <= maxD; };
+  var applyD = function (focusI) {
+    var a = dIn[0].value, b = dIn[1].value;
+    if (!okD(a) || !okD(b)) return;
+    if (a > b) { var t = a; a = b; b = t; }
+    if (a === fromV && b === toV) return;
+    V._dfocus = focusI;
+    setAtlasPeriod(a + ".." + b);
+  };
+  dIn.forEach(function (inp, i) {
+    /* a date typed in applies on Enter or on leaving the field (mid-typing it passes through other valid
+       dates); one picked from the calendar applies at once */
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { kb = false; applyD(i); } else if (e.key !== "Tab" && e.key !== "Shift") kb = true; });
+    inp.addEventListener("change", function () { if (!kb) applyD(i); });
+    inp.addEventListener("blur", function () {
+      if (!kb) return;
+      kb = false;
+      setTimeout(function () { var j = Array.prototype.indexOf.call(dIn, document.activeElement); applyD(j > -1 ? j : null); }, 0);
+    });
+  });
+  if (V._dfocus != null) { var fi = V._dfocus; V._dfocus = null; setTimeout(function () { if (dIn[fi].isConnected) dIn[fi].focus(); }, 0); }
   var mhl = h("label", {class: "check", title: "Manufactured housing (mobile home parks) is kept apart from MAMF Deals; tick to count it here too"}, '<input type="checkbox"' + (amh ? " checked" : "") + "> Include manufactured housing");
   mhl.querySelector("input").onchange = function (e) { V.amh = e.target.checked; setAtlasPeriod(ap); };
   ctl.append(seg, sel, mhl);
@@ -533,6 +567,8 @@ function stateHref(k) {
 }
 function atlasHot(k) {
   document.querySelectorAll(".st, .st-label, .lrow, .inset-ring").forEach(function (el) { el.classList.toggle("on", !!k && el.dataset.st === k); });
+  var A = D.atlas, d = A && k && A.shapeD[k];
+  if (A && A.ring && A.ring.isConnected) { if (d) A.ring.setAttribute("d", d); A.ring.classList.toggle("on", !!d); }
 }
 function goState(k) {
   var A = D.atlas;
@@ -580,8 +616,11 @@ function drawAtlas(wrap, topo, byState) {
   shapes.on("mouseenter focus", function (e, f) { atlasHot(stOf(f)); }).on("mouseleave blur", function () { atlasHot(null); })
     .on("click", function (e, f) { goState(stOf(f)); })
     .on("keydown", function (e, f) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goState(stOf(f)); } });
-  /* bring the hovered shape's outline to the front */
-  shapes.on("mouseenter.raise focus.raise", function () { this.parentNode.appendChild(this); });
+  /* the hovered state's blue outline is drawn on a copy above the map that ignores the mouse: moving the
+     shape itself to the front re-fired mouseenter and swallowed the click (Mason, 2026-11-30) */
+  var ring = g.append("path").attr("class", "st-ring").attr("aria-hidden", "true");
+  var shapeD = {};
+  shapes.each(function (f) { shapeD[stOf(f)] = this.getAttribute("d"); });
 
   /* DC: a dot where it is, and an enlarged inset with its wards */
   var dcF = focus.filter(function (f) { return f.id === "11"; })[0];
@@ -612,7 +651,7 @@ function drawAtlas(wrap, topo, byState) {
   var bounds = {};
   focus.forEach(function (f) { bounds[stOf(f)] = path.bounds(f); });
   bounds.DC = [[inset[0] - R, inset[1] - R], [inset[0] + R, inset[1] + R]];
-  D.atlas = {g: g, bounds: bounds, W: W, H: H};
+  D.atlas = {g: g, bounds: bounds, W: W, H: H, ring: ring.node(), shapeD: shapeD};
   wrap.appendChild(h("div", {class: "atlas-hint"}, matchMedia("(hover: none)").matches ? "Tap a market to open it." : "Hover a market to compare; click to open it."));
 }
 
