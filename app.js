@@ -1319,7 +1319,7 @@ function renderMH(app) {
   V.st = null; V.tab = "overview";
   var page = h("div", {class: "page"}); app.appendChild(page);
   var all = D.sales.filter(function (s) { return s.mh; });
-  page.appendChild(h("div", {class: "page-head"}, '<div><h1>Manufactured housing</h1><p class="lede">' + n0(all.length) + " mobile home park sales in DC, MD, VA, WV and PA since " + Y0 +
+  page.appendChild(h("div", {class: "page-head"}, '<div><h1>Manufactured housing</h1><p class="lede">' + n0(all.length) + " mobile home park sales in " + (function (ks) { return ks.length > 1 ? ks.slice(0, -1).join(", ") + " and " + ks[ks.length - 1] : ks.join(""); })(STATES.filter(function (x) { return all.some(function (s) { return s.st === x.k; }); }).map(function (x) { return x.k; })) + " since " + Y0 +
     ". Kept out of MAMF Deals; tick “Include manufactured housing” on any other page to count them there. Units are home sites.</p></div>"));
   var bar = h("div", {class: "filters"}); page.appendChild(bar);
   var body = h("div"); page.appendChild(body);
