@@ -1,5 +1,5 @@
 {
- "_note": "County -> region, from the MAMF Deals workbook lookup tables (VA Pivot Region Search, PA Pivot Submarket Search, MD Region column, WV named counties). Counties the workbook table lacked were added by geography on 2026-11-27 (see added). Used by tools/build.py and the page importer. \"changed\" lists two workbook entries corrected for geography. \"fips\" pins map polygons whose names are ambiguous (independent cities vs counties).",
+ "_note": "County -> region, from the MAMF Deals workbook lookup tables (VA Pivot Region Search, PA Pivot Submarket Search, MD Region column, WV named counties). Counties the workbook table lacked were added by geography on 2026-11-27 (see added). Used by tools/build.py and the page importer. \"changed\" lists two workbook entries corrected for geography. \"fips\" pins map polygons whose names are ambiguous (independent cities vs counties). DE (added 2026-11-30): its three counties are the regions.",
  "DC": {
   "order": [
    "Ward 1",
@@ -266,6 +266,19 @@
    "Potter": "Northeastern"
   },
   "fallback": "Central"
+ },
+ "DE": {
+  "order": [
+   "New Castle",
+   "Kent",
+   "Sussex"
+  ],
+  "map": {
+   "New Castle": "New Castle",
+   "Kent": "Kent",
+   "Sussex": "Sussex"
+  },
+  "fallback": null
  },
  "added": {
   "VA": [

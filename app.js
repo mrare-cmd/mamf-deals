@@ -1,5 +1,5 @@
 /* MAMF Deals
-   Multifamily (5+ unit) sales in DC, MD, VA, WV and PA from CoStar, behind Microsoft sign-in.
+   Multifamily (5+ unit) sales in DC, MD, VA, WV, PA and DE from CoStar, behind Microsoft sign-in.
 
    Data never lives in this repo. After sign-in the page asks the hap-update Worker for the
    private repo's manifest and then each file by blob sha:
@@ -30,7 +30,9 @@ var STATES = [
   {k: "MD", name: "Maryland", short: "Maryland", fips: "24", label: [-77.25, 39.5]},
   {k: "VA", name: "Virginia", short: "Virginia", fips: "51", label: [-78.75, 37.55]},
   {k: "WV", name: "West Virginia", short: "West Virginia", fips: "54", label: [-80.55, 38.62]},
-  {k: "PA", name: "Pennsylvania", short: "Pennsylvania", fips: "42", label: [-77.6, 40.92]}
+  {k: "PA", name: "Pennsylvania", short: "Pennsylvania", fips: "42", label: [-77.6, 40.92]},
+  /* Delaware added 2026-11-30 (Mason); too narrow for its name, so the label sits out in the Atlantic */
+  {k: "DE", name: "Delaware", short: "Delaware", fips: "10", label: [-74.78, 38.8]}
 ];
 var ST = {}; STATES.forEach(function (s) { ST[s.k] = s; });
 var SERIES = ["#2f4b7c", "#4e8a84", "#c39a45", "#b5643f", "#7c6a9e", "#6e8b3d", "#9c4f6b", "#8a949e"];
@@ -591,8 +593,8 @@ function drawAtlas(wrap, topo, byState) {
   proj.clipExtent([[0, 0], [W, H]]);
   var path = d3.geoPath(proj);
   wrap.innerHTML = "";
-  var svg = d3.select(wrap).append("svg").attr("viewBox", "0 0 " + W + " " + H).attr("role", "group").attr("aria-label", "Map of the five markets");
-  /* neighbours fade out toward the frame, so the five markets read as the subject */
+  var svg = d3.select(wrap).append("svg").attr("viewBox", "0 0 " + W + " " + H).attr("role", "group").attr("aria-label", "Map of the six markets");
+  /* neighbours fade out toward the frame, so the six markets read as the subject */
   var defs = svg.append("defs"), rg = defs.append("radialGradient").attr("id", "fade").attr("cx", "46%").attr("cy", "50%").attr("r", "62%");
   rg.append("stop").attr("offset", "55%").attr("stop-color", "#fff");
   rg.append("stop").attr("offset", "100%").attr("stop-color", "#fff").attr("stop-opacity", 0);
@@ -601,11 +603,11 @@ function drawAtlas(wrap, topo, byState) {
   var ctxStates = states.filter(function (f) { return focus.indexOf(f) < 0; });
   var ctxG = g.append("g").attr("mask", "url(#fadeMask)");
   ctxG.append("g").selectAll("path").data(ctxStates).join("path").attr("class", "ctx").attr("d", path);
-  var ctxNames = {"36": "New York", "34": "New Jersey", "10": "Delaware", "39": "Ohio", "21": "Kentucky", "37": "North Carolina", "47": "Tennessee"};
+  var ctxNames = {"36": "New York", "34": "New Jersey", "39": "Ohio", "21": "Kentucky", "37": "North Carolina", "47": "Tennessee"};
   ctxG.append("g").selectAll("text").data(ctxStates.filter(function (f) { return ctxNames[f.id]; })).join("text").attr("class", "ctx-label")
     .attr("text-anchor", "middle").each(function (f) {
       var c = path.centroid(f); if (!isFinite(c[0])) return;
-      var off = {"36": [40, 40], "34": [6, 0], "10": [12, 10], "39": [30, 0], "21": [40, -20], "37": [0, -60], "47": [40, -12]}[f.id] || [0, 0];
+      var off = {"36": [40, 40], "34": [6, 0], "39": [30, 0], "21": [40, -20], "37": [0, -60], "47": [40, -12]}[f.id] || [0, 0];
       var x = Math.min(W - 40, Math.max(40, c[0] + off[0])), y = Math.min(H - 14, Math.max(16, c[1] + off[1]));
       d3.select(this).attr("x", x).attr("y", y).text(ctxNames[f.id]);
     });
@@ -625,7 +627,7 @@ function drawAtlas(wrap, topo, byState) {
   /* DC: a dot where it is, and an enlarged inset with its wards */
   var dcF = focus.filter(function (f) { return f.id === "11"; })[0];
   var dcPt = proj([-77.02, 38.9]);
-  var inset = [W - 92, H - 210], R = 66;
+  var inset = [W - 92, H - 160], R = 66;
   var ig = g.append("g").attr("class", "inset").attr("data-st", "DC").style("cursor", "pointer").attr("tabindex", 0).attr("role", "link")
     .attr("aria-label", "Washington, DC: " + n0((byState.get("DC") || []).length) + " sales");
   ig.append("path").attr("class", "leader").attr("d", "M" + dcPt[0] + "," + dcPt[1] + " Q" + (dcPt[0] + 60) + "," + (dcPt[1] + 40) + " " + (inset[0] - R * .72) + "," + (inset[1] - R * .69));
@@ -644,7 +646,9 @@ function drawAtlas(wrap, topo, byState) {
   var lab = g.append("g");
   STATES.forEach(function (s) {
     var p = s.k === "DC" ? [inset[0], inset[1] + R + 20] : proj(s.label);
-    var t = lab.append("text").attr("class", "st-label").attr("data-st", s.k).attr("text-anchor", "middle").attr("transform", "translate(" + p[0] + "," + p[1] + ")");
+    /* Delaware's label sits off the coast, tied to it by a short leader */
+    if (s.k === "DE") { var c = proj([-75.09, 38.74]); lab.append("path").attr("class", "leader").attr("d", "M" + c[0] + "," + c[1] + " L" + (p[0] - 5) + "," + (p[1] - 4)); }
+    var t = lab.append("text").attr("class", "st-label").attr("data-st", s.k).attr("text-anchor", s.k === "DE" ? "start" : "middle").attr("transform", "translate(" + p[0] + "," + p[1] + ")");
     t.append("tspan").attr("class", "n").attr("x", 0).attr("y", 0).text(s.k === "DC" ? "Washington, DC" : s.short);
     t.append("tspan").attr("class", "c").attr("x", 0).attr("y", 16).text(n0((byState.get(s.k) || []).length) + " sales");
   });
@@ -1351,7 +1355,7 @@ function renderAllSales(app) {
 }
 
 /* ================================================================== MANUFACTURED HOUSING
-   One sheet: the same dashboard as a market page, across all five markets, with the sales list
+   One sheet: the same dashboard as a market page, across all six markets, with the sales list
    underneath. Units here are home sites. */
 function renderMH(app) {
   V.st = null; V.tab = "overview";
@@ -1700,7 +1704,7 @@ async function readImport(file) {
     }
     var nMh = plan.add.filter(function (r) { return r.mh; }).length + plan.upd.filter(function (u) { return u.ch.mh; }).length;
     steps.push(["Matched against " + n0(D.sales.length) + " sales: <b>" + n0(plan.add.length) + " new</b>, " + n0(plan.upd.length) + " updated, " + n0(plan.same) + " already here" +
-      (nMh ? " · <b>" + n0(nMh) + " manufactured housing</b> (kept off MAMF Deals)" : "") + (skipped.state ? " · " + skipped.state + " outside DC/MD/VA/WV/PA skipped" : "") + (skipped.small ? " · " + skipped.small + " under 5 units skipped" : ""), "done"]);
+      (nMh ? " · <b>" + n0(nMh) + " manufactured housing</b> (kept off MAMF Deals)" : "") + (skipped.state ? " · " + skipped.state + " outside DC/MD/VA/WV/PA/DE skipped" : "") + (skipped.small ? " · " + skipped.small + " under 5 units skipped" : ""), "done"]);
     impSteps(steps);
     if (plan.add.length) {
       steps.push(["Finding map locations", "now"]); steps._p = 0; impSteps(steps);
