@@ -161,7 +161,7 @@ function regionOf(st, county) {
   if (st === "WV") return R.named.indexOf(c) > -1 ? c : R.other;
   return regionMap(st)[normCounty(c)] || R.fallback || null;
 }
-function regionsOf(st) { return st ? D.regions[st].order : STATES.map(function (s) { return s.k; }); }
+function regionsOf(st) { return st ? (D.regions[st] || {}).order || [] : STATES.map(function (s) { return s.k; }); }
 function regionColor(st, reg) {
   var o = regionsOf(st), i = o.indexOf(reg);
   return i < 0 ? "#a7acb3" : SERIES[i % SERIES.length];
@@ -1803,7 +1803,7 @@ async function boot() {
   progress(.1);
   var app = $("app");
   app.innerHTML = '<div class="boot"><div><b>Loading sales</b>One moment.</div></div>';
-  var statics = Promise.all([fetch("regions.json").then(function (r) { return r.json(); }), fetch("dc-wards.geojson").then(function (r) { return r.json(); })]);
+  var statics = Promise.all([fetch("regions.json?v=2").then(function (r) { return r.json(); }), fetch("dc-wards.geojson?v=1").then(function (r) { return r.json(); })]);
   var man = await api("/" + ROUTE_BASE + "/manifest?load=1");
   D.files = man.files || {};
   progress(.3);
