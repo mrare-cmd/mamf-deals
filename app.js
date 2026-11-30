@@ -10,7 +10,10 @@
 
    ROW SHAPE (tools/build.py FIELDS, same order when written back):
      id st date name addr pf city county zip region ward wardQ quad units price ppu psf cap vac
-     yb yr seller buyer lb bb market sub nal geo src (+ upd when a later export changed the row)
+     yb yr seller buyer lb bb market sub nal mh mhQ alloc geo src upd
+   mh = 1: manufactured housing (a mobile home park). Left out of MAMF Deals unless someone asks for it,
+   shown on its own Manufactured housing page. mhQ = "park": flagged because another sale of the same
+   park came in as MH (tools/mark_mh.py; the importer does the same).
    Anything the page derives lives on underscore keys and is never written. */
 (function () {
 "use strict";
@@ -280,7 +283,7 @@ function derive(s) {
   /* not a market sale: CoStar's non-arms-length flag, a transfer to itself, or a unit / condo transfer
      (under $10K a unit, not part of a portfolio) */
   s._nm = s.nal ? "Non-arms-length: " + s.nal : s._sk && s._sk === s._bk ? "Buyer and seller are the same company"
-    : s._ppu && s._ppu < 10000 && !s.pf ? "Under $10K a unit: likely a unit or condo transfer" : null;
+    : s._ppu && s._ppu < 10000 && !s.pf && !s.mh ? "Under $10K a unit: likely a unit or condo transfer" : null;
   s._q = [s.name, s.addr, s.city, s.zip, s.seller, s.buyer, s.lb, s.bb, s.sub, s.county].filter(Boolean).join(" \u0001 ").toLowerCase();
   return s;
 }
@@ -342,9 +345,10 @@ function fYears(f) {
   var o = []; for (var yy = f.y0; yy <= f.y1; yy++) o.push(yy); return o;
 }
 function fPeriodLabel(f) { return f.p ? winOf(f.p).label : f.y0 === Y0 && f.y1 === D.y1 ? "Since " + Y0 : f.y0 === f.y1 ? String(f.y0) : f.y0 + "–" + f.y1; }
-function blankFilter(st) { return {st: st, p: null, y0: Y0, y1: D.y1, regs: null, size: null, al: true, q: ""}; }
+function blankFilter(st) { return {st: st, p: null, y0: Y0, y1: D.y1, regs: null, size: null, al: true, q: "", mh: 0}; }
 function regOf(s, st) { return st ? s.region : s.st; }
 function passes(s, f, skip) {
+  if (f.mh === 2 ? !s.mh : !f.mh && s.mh) return false;
   if (f.st && s.st !== f.st) return false;
   if (skip !== "y") {
     if (f.p) { var w = f._w && f._w.k === f.p ? f._w : (f._w = Object.assign({k: f.p}, winOf(f.p))); if (s.date <= w.a || s.date > w.b) return false; }
@@ -364,6 +368,7 @@ function fToQuery(f) {
   if (f.regs) q.push("r=" + encodeURIComponent(Array.from(f.regs).join("|")));
   if (f.size) q.push("u=" + encodeURIComponent(Array.from(f.size).join("|")));
   if (!f.al) q.push("al=0");
+  if (f.mh === 1) q.push("mh=1");
   if (f.q) q.push("q=" + encodeURIComponent(f.q));
   return q.join("&");
 }
@@ -375,10 +380,11 @@ function fFromQuery(st, qs) {
   if (p.get("r")) { var ok = regionsOf(st); f.regs = new Set(p.get("r").split("|").filter(function (r) { return ok.indexOf(r) > -1; })); if (!f.regs.size) f.regs = null; }
   if (p.get("u")) { f.size = new Set(p.get("u").split("|").filter(function (u) { return SIZES.some(function (z) { return z.k === u; }); })); if (!f.size.size || f.size.size === SIZES.length) f.size = null; }
   f.al = p.get("al") !== "0";
+  f.mh = p.get("mh") === "1" ? 1 : 0;
   f.q = (p.get("q") || "").toLowerCase();
   return f;
 }
-function fCount(f) { return (f.p || f.y0 !== Y0 || f.y1 !== D.y1 ? 1 : 0) + (f.regs ? 1 : 0) + (f.size ? 1 : 0) + (f.al ? 0 : 1) + (f.q ? 1 : 0); }
+function fCount(f) { return (f.p || f.y0 !== Y0 || f.y1 !== D.y1 ? 1 : 0) + (f.regs ? 1 : 0) + (f.size ? 1 : 0) + (f.al ? 0 : 1) + (f.q ? 1 : 0) + (f.mh === 1 ? 1 : 0); }
 function fActive(f) { return fCount(f) > 0; }
 
 /* ------------------------------------------------------------------ routing */
@@ -390,6 +396,7 @@ function parseHash() {
   if (ST[p0]) { r.route = "state"; r.st = p0; r.tab = ["overview", "sales", "brokers", "parties"].indexOf(parts[1]) > -1 ? parts[1] : "overview"; return r; }
   if (parts[0] === "sales") { r.route = "sales"; return r; }
   if (parts[0] === "owners") { r.route = "owners"; return r; }
+  if (parts[0] === "mh") { r.route = "mh"; return r; }
   return r;
 }
 function hrefFor(route, st, tab, f) {
@@ -406,7 +413,8 @@ function onRoute() {
   var r = parseHash();
   var d = new URLSearchParams(r.qs).get("d");
   V.route = r.route; V.st = r.st; V.tab = r.tab;
-  V.f = r.route === "state" || r.route === "sales" ? fFromQuery(r.st, r.qs) : null;
+  V.f = r.route === "state" || r.route === "sales" || r.route === "mh" ? fFromQuery(r.st, r.qs) : null;
+  if (r.route === "mh") V.f.mh = 2;
   if (V.map) { try { V.map.remove(); } catch (e) {} V.map = null; }
   tip(null);
   document.querySelectorAll(".topnav a").forEach(function (a) {
@@ -417,7 +425,8 @@ function onRoute() {
   else if (r.route === "state") renderState(app);
   else if (r.route === "sales") renderAllSales(app);
   else if (r.route === "owners") renderOwners(app);
-  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
+  else if (r.route === "mh") renderMH(app);
+  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "mh" ? "Manufactured housing · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
   if (d && D.byId[d]) openSale(d, null, true); else if (V.drawerOpen) closeDrawer(true);
   window.scrollTo(0, 0);
 }
@@ -435,7 +444,9 @@ function renderAtlas(app) {
   V.ap = ap;
   var w = winOf(ap === "all" ? null : ap);
   /* the Markets page counts market sales, as the market pages do by default */
-  var mkt = D.sales.filter(function (s) { return !s._nm; });
+  var amh = new URLSearchParams(parseHash().qs).get("mh") === "1";
+  V.amh = amh;
+  var mkt = D.sales.filter(function (s) { return !s._nm && (amh || !s.mh); });
   var cur = mkt.filter(function (s) { return s.date > w.a && s.date <= w.b; });
   var prv = w.pa ? mkt.filter(function (s) { return s.date > w.pa && s.date <= w.pb; }) : null;
   var all = agg(cur), byState = groupBy(cur, function (s) { return s.st; }), prevBy = prv ? groupBy(prv, function (s) { return s.st; }) : null;
@@ -443,7 +454,7 @@ function renderAtlas(app) {
 
   var head = h("div", {class: "atlas-head"});
   head.innerHTML = '<div><h1>Markets</h1><p>' + n0(all.n) + " sales · " + money(all.vol) + " priced volume · " + esc(w.label) + ", " + winText(w) +
-    " · CoStar, 5+ unit buildings, market sales</p></div>" + '<div class="period"><span class="caps">Period</span><div class="pctl"></div></div>';
+    " · CoStar, 5+ unit buildings, market sales" + (amh ? ", including manufactured housing" : "") + "</p></div>" + '<div class="period"><span class="caps">Period</span><div class="pctl"></div></div>';
   page.appendChild(head);
   var ctl = head.querySelector(".pctl"); ctl.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap";
   var seg = h("div", {class: "seg", role: "group", "aria-label": "Period"});
@@ -455,7 +466,9 @@ function renderAtlas(app) {
   var sel = h("select", {"aria-label": "Calendar year", class: /^\d{4}$/.test(ap) ? "on" : ""});
   sel.innerHTML = '<option value="">Calendar year…</option>' + (function () { var o = ""; for (var y = D.y1; y >= Y0; y--) o += '<option value="' + y + '"' + (String(y) === ap ? " selected" : "") + ">" + y + (y === D.y1 ? " (to date)" : "") + "</option>"; return o; })();
   sel.onchange = function () { if (sel.value) setAtlasPeriod(sel.value); };
-  ctl.append(seg, sel);
+  var mhl = h("label", {class: "check", title: "Manufactured housing (mobile home parks) is kept apart from MAMF Deals; tick to count it here too"}, '<input type="checkbox"' + (amh ? " checked" : "") + "> Include manufactured housing");
+  mhl.querySelector("input").onchange = function (e) { V.amh = e.target.checked; setAtlasPeriod(ap); };
+  ctl.append(seg, sel, mhl);
 
   var grid = h("div", {class: "atlas"}); page.appendChild(grid);
   var left = h("div"); grid.appendChild(left);
@@ -493,7 +506,7 @@ function renderAtlas(app) {
 
   var latest = h("div", {class: "latest"}); right.appendChild(latest);
   latest.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Latest recorded</h2><span class="note">Newest sale dates in CoStar</span><span class="tools"><a class="link" href="#/sales">All sales</a></span>'));
-  var recent = D.sales.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 9);
+  var recent = D.sales.filter(function (s) { return amh || !s.mh; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 9);
   recent.forEach(function (s) {
     var r = h("div", {class: "row", tabindex: "0", role: "button"},
       '<span class="d num">' + fdate(s.date, true) + '</span><span class="a"><span class="stchip">' + s.st + "</span>" + esc(s.name || s.addr) + "<small>" + esc(s.name ? s.addr + ", " + (s.city || "") : s.city || "") + "</small></span>" +
@@ -507,7 +520,8 @@ function renderAtlas(app) {
     .catch(function (e) { mapWrap.innerHTML = '<div class="boot"><b>The map outline did not load.</b>' + esc(e.message) + " — the market list still works.</div>"; });
 }
 function setAtlasPeriod(p) {
-  history.replaceState(null, "", p === "12m" ? "#/" : "#/?p=" + p);
+  var q = [p === "12m" ? "" : "p=" + p, V.amh ? "mh=1" : ""].filter(Boolean).join("&");
+  history.replaceState(null, "", "#/" + (q ? "?" + q : ""));
   onRoute();
 }
 /* a market page opened from the Markets page keeps its period */
@@ -515,6 +529,7 @@ function stateHref(k, ap) {
   var f = blankFilter(k);
   if (/^\d{4}$/.test(ap || "")) { f.y0 = f.y1 = +ap; }
   else if (ap && ap !== "all") f.p = ap;
+  if (V.amh) f.mh = 1;
   return hrefFor("state", k, null, f);
 }
 function atlasHot(k) {
@@ -694,7 +709,7 @@ function buildFilterBar(bar, onChange) {
 
   var rg = h("div", {class: "fgroup"}, '<span class="caps">' + (V.f.st ? (V.f.st === "DC" ? "Wards" : "Regions") : "Markets") + "</span>");
   var chips = h("div", {class: "chips"});
-  regionsOf(V.f.st).forEach(function (r) {
+  regionsOf(V.f.st).filter(function (r) { return V.f.mh !== 2 || D.sales.some(function (s) { return s.mh && s.st === r; }); }).forEach(function (r) {
     var c = h("button", {class: "chip", type: "button", "data-r": r, "aria-pressed": "false"},
       '<span class="sw" style="background:' + regionColor(V.f.st, r) + '"></span>' + esc(V.f.st ? r : ST[r].short));
     c.addEventListener("click", function () { toggleRegion(r); });
@@ -717,7 +732,15 @@ function buildFilterBar(bar, onChange) {
   var al = h("label", {class: "check", title: "Leaves out CoStar\u2019s non-arms-length sales, transfers where buyer and seller are the same company, and unit or condo transfers under $10K a unit"},
     '<input type="checkbox"> Market sales only');
   al.querySelector("input").addEventListener("change", function (e) { V.f.al = e.target.checked; V.onF(); });
-  og.appendChild(al); bar.appendChild(og);
+  og.appendChild(al);
+  if (V.f.mh !== 2) {
+    var mh = h("label", {class: "check mhchk", title: "Manufactured housing (mobile home parks) is kept apart from MAMF Deals; tick to count it here too"},
+      '<input type="checkbox"> Include manufactured housing');
+    mh.querySelector("input").addEventListener("change", function (e) { V.f.mh = e.target.checked ? 1 : 0; V.onF(); });
+    og.appendChild(mh);
+  }
+  og.style.cssText = "display:flex;gap:4px 18px;flex-wrap:wrap;align-items:flex-end";
+  bar.appendChild(og);
 
   var reset = h("button", {class: "freset", type: "button"}, '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg><span>Clear filters</span>');
   reset.addEventListener("click", function () { var q = V.f.q; V.f = blankFilter(V.f.st); V.f.q = V.tab === "sales" || V.route === "sales" ? q : ""; V.onF(); });
@@ -757,15 +780,17 @@ function updateFilterBar() {
   });
   bar.querySelectorAll(".seg button[data-z]").forEach(function (b) { var z = b.dataset.z; b.setAttribute("aria-pressed", (z ? !!f.size && f.size.has(z) : !f.size) ? "true" : "false"); });
   bar.querySelector(".check input").checked = f.al;
+  var mhc = bar.querySelector(".mhchk input"); if (mhc) mhc.checked = f.mh === 1;
   var nf = fCount(f), rb = bar.querySelector(".freset");
   rb.classList.toggle("on", nf > 0); rb.disabled = !nf;
   rb.querySelector("span").textContent = nf ? "Clear " + plural(nf, "filter") : "No filters";
-  var rows = filtered(f), tot = f.st ? D.sales.filter(function (s) { return s.st === f.st; }).length : D.sales.length, bits = [];
+  var rows = filtered(f), tot = D.sales.filter(function (s) { return (!f.st || s.st === f.st) && (f.mh === 2 ? s.mh : f.mh || !s.mh); }).length, bits = [];
   if (f.p) bits.push(winOf(f.p).label + " (" + winText(winOf(f.p)) + ")");
   else if (f.y0 !== Y0 || f.y1 !== D.y1) bits.push(f.y0 === f.y1 ? String(f.y0) : f.y0 + "–" + f.y1);
   if (f.regs) bits.push(Array.from(f.regs).map(function (r) { return f.st ? r : ST[r].short; }).join(", "));
   if (f.size) bits.push(SIZES.filter(function (z) { return f.size.has(z.k); }).map(function (z) { return z.label; }).join(", ") + " units");
   if (!f.al) bits.push("incl. non-market transfers");
+  if (f.mh === 1) bits.push("incl. manufactured housing");
   if (f.q) bits.push("“" + esc(f.q) + "”");
   bar.querySelector(".fsummary").innerHTML = "Showing <b>" + n0(rows.length) + "</b> of " + n0(tot) + " sales" + (bits.length ? " · " + bits.join(" · ") : "");
 }
@@ -780,9 +805,9 @@ function overviewSkeleton(body) {
     '<div class="over"><div><div class="mapbox" id="map"><div class="map-mode" id="mapMode"></div><div class="map-legend" id="mapLegend"></div></div></div>' +
     '<div><div class="kpis" id="kpis"></div><div class="disclaimer" id="disc"></div></div></div>' +
     '<section class="sec"><div class="sec-h"><h2>By year</h2><span class="note" id="yrNote"></span><span class="tools" id="yrTools"></span></div><div class="legend" id="yrLegend"></div><div class="chart" id="yrChart"></div></section>' +
-    '<section class="sec"><div class="sec-h"><h2>By ' + (st === "DC" ? "ward" : "region") + '</h2><span class="note">Click a row to focus the dashboard on it</span></div><div id="regTable"></div></section>' +
-    '<section class="sec"><div class="sec-h"><h2>Size and ' + (st === "DC" ? "ward" : "region") + '</h2><span class="note" id="szNote"></span><span class="tools" id="szTools"></span></div><div id="szTable"></div></section>' +
-    '<div class="cols"><section class="sec"><div class="sec-h"><h2>Brokerages</h2><span class="note">Listing side, as in the workbook</span><span class="tools"><a class="link" href="' + hrefFor("state", st, "brokers", V.f) + '" id="brkMore">All brokers</a></span></div><div id="firmTable"></div><div class="legend" id="firmLegend" style="margin-top:18px"></div><div class="chart" id="firmChart"></div></section>' +
+    '<section class="sec"><div class="sec-h"><h2>By ' + (!st ? "market" : st === "DC" ? "ward" : "region") + '</h2><span class="note">Click a row to focus the dashboard on it</span></div><div id="regTable"></div></section>' +
+    '<section class="sec"><div class="sec-h"><h2>Size and ' + (!st ? "market" : st === "DC" ? "ward" : "region") + '</h2><span class="note" id="szNote"></span><span class="tools" id="szTools"></span></div><div id="szTable"></div></section>' +
+    '<div class="cols"><section class="sec"><div class="sec-h"><h2>Brokerages</h2><span class="note">Listing side, as in the workbook</span><span class="tools">' + (st ? '<a class="link" href="' + hrefFor("state", st, "brokers", V.f) + '" id="brkMore">All brokers</a>' : "") + '</span></div><div id="firmTable"></div><div class="legend" id="firmLegend" style="margin-top:18px"></div><div class="chart" id="firmChart"></div></section>' +
     '<section class="sec"><div class="sec-h"><h2>Submarkets</h2><span class="note">CoStar submarkets</span></div><div id="subTable"></div></section></div>' +
     (st === "PA" ? '<section class="sec"><div class="sec-h"><h2>Philadelphia by ZIP</h2><span class="note">Philadelphia County only</span><span class="tools" id="zipTools"></span></div><div id="zipTable"></div></section>' : "");
   V.yrMetric = V.yrMetric || "n"; V.szMetric = V.szMetric || "n"; V.zipMetric = V.zipMetric || "n";
@@ -845,7 +870,7 @@ function drawYearChart() {
   var f = V.f, st = V.st, rows = V.rows, m = METRIC[V.yrMetric];
   var years = fYears(f);
   var regs = regionsOf(st).filter(function (r) { return !f.regs || f.regs.has(r); });
-  var by = groupBy(rows, function (s) { return s._y + "|" + s.region; }), byY = groupBy(rows, function (s) { return s._y; });
+  var by = groupBy(rows, function (s) { return s._y + "|" + regOf(s, st); }), byY = groupBy(rows, function (s) { return s._y; });
   var series = regs.map(function (r) {
     return {key: r, color: regionColor(st, r), vals: years.map(function (y) { var x = by.get(y + "|" + r); return x ? m.of(agg(x)) : (m.stack ? 0 : null); })};
   }).filter(function (s) { return s.vals.some(function (v) { return v; }); });
@@ -926,7 +951,7 @@ function inlineBar(v, max, color) {
     (max ? Math.max(1, v[0] / max * 100) : 0) + "%;background:" + color + ';border-radius:2px"></b></span></div>';
 }
 function drawRegionTable() {
-  var f = V.f, st = V.st, rows = filtered(f, "r"), by = groupBy(rows, function (s) { return s.region; }), tot = agg(V.rows);
+  var f = V.f, st = V.st, rows = filtered(f, "r"), by = groupBy(rows, function (s) { return regOf(s, st); }), tot = agg(V.rows);
   var regs = regionsOf(st), data = regs.map(function (r) { return {r: r, a: agg(by.get(r) || []), on: !f.regs || f.regs.has(r)}; });
   var mxN = d3.max(data, function (d) { return d.a.n; }), mxV = d3.max(data, function (d) { return d.a.vol; });
   var all = agg(rows);
@@ -950,7 +975,7 @@ function drawRegionTable() {
 function drawSizeTable() {
   var f = V.f, st = V.st, rows = V.rows, m = METRIC[V.szMetric];
   var regs = regionsOf(st).filter(function (r) { return !f.regs || f.regs.has(r); });
-  var by = groupBy(rows, function (s) { return s._sz + "|" + s.region; });
+  var by = groupBy(rows, function (s) { return s._sz + "|" + regOf(s, st); });
   var cells = [], mx = 0;
   SIZES.forEach(function (z) { regs.forEach(function (r) { var x = by.get(z.k + "|" + r), v = x ? m.of(agg(x)) : null; cells.push(v); if (v > mx) mx = v; }); });
   $("szNote").textContent = fPeriodLabel(f) + " · " + m.label.toLowerCase() + " by building size";
@@ -965,7 +990,7 @@ function drawSizeTable() {
     var zr = rows.filter(function (s) { return s._sz === z.k; });
     html += '<td class="cell" style="font-weight:600">' + (zr.length ? m.fmt(m.of(agg(zr))) : "—") + "</td></tr>";
   });
-  html += '</tbody><tfoot><tr><td>All</td>' + regs.map(function (r) { var x = rows.filter(function (s) { return s.region === r; }); return '<td class="r num">' + (x.length ? m.fmt(m.of(agg(x))) : "—") + "</td>"; }).join("") +
+  html += '</tbody><tfoot><tr><td>All</td>' + regs.map(function (r) { var x = rows.filter(function (s) { return regOf(s, st) === r; }); return '<td class="r num">' + (x.length ? m.fmt(m.of(agg(x))) : "—") + "</td>"; }).join("") +
     '<td class="r num">' + (rows.length ? m.fmt(m.of(agg(rows))) : "—") + "</td></tr></tfoot></table></div>";
   $("szTable").innerHTML = html;
   $("szTable").querySelectorAll("td[data-z]").forEach(function (td) {
@@ -998,7 +1023,7 @@ function drawFirms() {
 }
 function drawSubmarkets() {
   var rows = V.rows, by = groupBy(rows, function (s) { return s.sub || "No submarket"; });
-  var data = Array.from(by, function (e) { return {k: e[0], a: agg(e[1]), r: e[1][0].region}; }).sort(function (a, b) { return b.a.n - a.a.n || b.a.vol - a.a.vol; });
+  var data = Array.from(by, function (e) { return {k: e[0], a: agg(e[1]), r: regOf(e[1][0], V.st)}; }).sort(function (a, b) { return b.a.n - a.a.n || b.a.vol - a.a.vol; });
   var host = $("subTable"), lim = host._all ? 1e9 : 12;
   var mx = data.length ? data[0].a.n : 0;
   var html = '<div class="tbl-wrap"><table class="t"><thead><tr><th>Submarket</th><th class="r">Sales</th><th class="r">Volume</th><th class="r">Avg $/unit</th></tr></thead><tbody>';
@@ -1035,6 +1060,11 @@ function drawZipTable() {
 /* ---------------------------------------------------------------- state map */
 var STYLE = "https://tiles.openfreemap.org/styles/positron";
 function regionPolygons(st, topo) {
+  if (!st) {   /* all markets: one polygon per state */
+    return {type: "FeatureCollection", features: topojson.feature(topo, topo.objects.states).features
+      .filter(function (f) { return STATES.some(function (x) { return x.fips === f.id; }); })
+      .map(function (f) { return {type: "Feature", properties: {r: STATES.filter(function (x) { return x.fips === f.id; })[0].k}, geometry: f.geometry}; })};
+  }
   if (st === "DC") {
     return {type: "FeatureCollection", features: (D.wards ? D.wards.features : []).map(function (f) { return {type: "Feature", properties: {r: "Ward " + f.properties.WARD}, geometry: f.geometry}; })};
   }
@@ -1061,7 +1091,7 @@ function initStateMap() {
   V.map = map; map._hot = null;
   var mode = h("div", {class: "seg", role: "group", "aria-label": "Color points by"});
   V.mapColor = V.mapColor || "region";
-  [["region", st === "DC" ? "Ward" : "Region"], ["ppu", "$/unit"], ["year", "Year"]].forEach(function (o) {
+  [["region", !st ? "Market" : st === "DC" ? "Ward" : "Region"], ["ppu", "$/unit"], ["year", "Year"]].forEach(function (o) {
     var b = h("button", {type: "button", "aria-pressed": V.mapColor === o[0] ? "true" : "false"}, o[1]);
     b.onclick = function () { V.mapColor = o[0]; mode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); updateStateMap(); };
     mode.appendChild(b);
@@ -1132,8 +1162,8 @@ function updateStateMap() {
     colorOf = function (s) { return YR_C((s._y - ya) / span); };
     leg = '<div class="row"><span>' + ya + '</span><span style="flex:1;height:8px;border-radius:2px;background:linear-gradient(90deg,' + YR_C(0) + "," + YR_C(1) + ')"></span><span>' + yb + "</span></div>";
   } else {
-    colorOf = function (s) { return regionColor(st, s.region); };
-    leg = (st === "DC" ? "Wards" : "Regions") + " shaded; click one to focus it";
+    colorOf = function (s) { return regionColor(st, regOf(s, st)); };
+    leg = (!st ? "Markets" : st === "DC" ? "Wards" : "Regions") + " shaded; click one to focus it";
   }
   var feats = [];
   rows.forEach(function (s) { if (s.geo) feats.push({type: "Feature", properties: {id: s.id, u: s.units || 5, c: colorOf(s)}, geometry: {type: "Point", coordinates: [s.geo[1], s.geo[0]]}}); });
@@ -1282,6 +1312,29 @@ function renderAllSales(app) {
   syncUrl(); updateFilterBar(); salesTable(body, filtered(V.f), true);
 }
 
+/* ================================================================== MANUFACTURED HOUSING
+   One sheet: the same dashboard as a market page, across all five markets, with the sales list
+   underneath. Units here are home sites. */
+function renderMH(app) {
+  V.st = null; V.tab = "overview";
+  var page = h("div", {class: "page"}); app.appendChild(page);
+  var all = D.sales.filter(function (s) { return s.mh; });
+  page.appendChild(h("div", {class: "page-head"}, '<div><h1>Manufactured housing</h1><p class="lede">' + n0(all.length) + " mobile home park sales in DC, MD, VA, WV and PA since " + Y0 +
+    ". Kept out of MAMF Deals; tick “Include manufactured housing” on any other page to count them there. Units are home sites.</p></div>"));
+  var bar = h("div", {class: "filters"}); page.appendChild(bar);
+  var body = h("div"); page.appendChild(body);
+  var list = h("div"); page.appendChild(list);
+  V.bar = bar; V.body = body;
+  function refresh() {
+    syncUrl(); updateFilterBar();
+    if (!V.map || !body.querySelector(".over")) { body.innerHTML = ""; overviewSkeleton(body); }
+    fillOverview();
+    list.innerHTML = ""; salesTable(list, V.rows, true);
+  }
+  buildFilterBar(bar, refresh);
+  refresh();
+}
+
 /* ================================================================== OWNERS */
 function renderOwners(app) {
   var page = h("div", {class: "page"}); app.appendChild(page);
@@ -1297,11 +1350,13 @@ function renderOwners(app) {
     b.onclick = function () { V.ownSt = o[0]; stSel.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); draw(); };
     stSel.appendChild(b);
   });
-  tools.append(q, stSel); page.appendChild(tools);
+  var omh = h("label", {class: "check", title: "Count manufactured housing (mobile home park) deals too"}, '<input type="checkbox"' + (V.ownMh ? " checked" : "") + "> Include manufactured housing");
+  omh.querySelector("input").onchange = function (e) { V.ownMh = e.target.checked; draw(); };
+  tools.append(q, stSel, omh); page.appendChild(tools);
   var host = h("div", {style: "margin-top:16px"}); page.appendChild(host);
   var sb = V.ownSort || (V.ownSort = {k: "t", dir: -1});
   function stats(o) {
-    var d = o._deals, st = V.ownSt;
+    var d = o._deals.filter(function (p) { return V.ownMh || !p.s.mh; }), st = V.ownSt;
     var x = st ? d.filter(function (p) { return p.s.st === st; }) : d;
     var disp = x.filter(function (p) { return p.role === "s"; }).length, acq = x.length - disp;
     var last = x.reduce(function (m, p) { return p.s.date > m ? p.s.date : m; }, "");
@@ -1363,7 +1418,7 @@ function openSale(id, list, quiet) {
     return '<button class="link" data-co="' + esc(name) + '">' + esc(name) + "</button>" + (o ? ' <span class="muted small">· on the owners list</span>' : "");
   };
   var ll = s.geo ? s.geo[0] + "," + s.geo[1] : null;
-  var html = '<div class="dw"><div class="meta"><span class="stchip">' + s.st + "</span><span>" + fdate(s.date) + "</span><span>·</span><span>" + esc(s.region || "") + "</span></div>" +
+  var html = '<div class="dw"><div class="meta"><span class="stchip">' + s.st + "</span><span>" + fdate(s.date) + "</span><span>·</span><span>" + esc(s.region || "") + "</span>" + (s.mh ? '<span class="mhtag">Manufactured housing</span>' : "") + "</div>" +
     "<h3>" + esc(s.name || s.addr) + '</h3><div class="addr">' + esc((s.name ? s.addr + ", " : "") + [s.city, s.st].filter(Boolean).join(", ") + (s.zip ? " " + s.zip.slice(0, 5) : "")) + "</div>" +
     (s.pf ? '<div class="pf">' + esc(s.pf) + (s.alloc ? " · CoStar put the whole portfolio’s price on each building; this is its share by units" : s.price ? " · price is CoStar’s allocation to this building" : "") + "</div>" : "") +
     (s._nm ? '<div class="pf" style="color:var(--down)">Not counted as a market sale. ' + esc(s._nm) + "</div>" : "") +
@@ -1412,7 +1467,7 @@ function openCompany(name) {
     (o ? "<h4>Contacts</h4><dl>" + [["Principal", o.principal], ["Contact", o.principalContact], ["Team", o.junior], ["Team contact", o.juniorContact]]
       .filter(function (p) { return p[1]; }).map(function (p) { return "<dt>" + p[0] + '</dt><dd class="contact">' + linkify(p[1]) + "</dd>"; }).join("") + "</dl>" : "") +
     "<h4>Deals</h4>" + (deals.length ? '<div class="deals">' + deals.map(function (p) {
-      var s = p.s; return '<div class="row" data-id="' + s.id + '"><span class="d num">' + fdate(s.date, true) + '</span><span><span class="role ' + p.role + '">' + (p.role === "s" ? "Sold" : "Bought") + "</span>" + esc(s.name || s.addr) + ' <span class="muted small">' + esc(s.city || "") + ", " + s.st + '</span></span><span class="num">' + (s.price ? money(s.price) : "—") + "</span></div>";
+      var s = p.s; return '<div class="row" data-id="' + s.id + '"><span class="d num">' + fdate(s.date, true) + '</span><span><span class="role ' + p.role + '">' + (p.role === "s" ? "Sold" : "Bought") + "</span>" + (s.mh ? '<span class="mhtag sm">MH</span>' : "") + esc(s.name || s.addr) + ' <span class="muted small">' + esc(s.city || "") + ", " + s.st + '</span></span><span class="num">' + (s.price ? money(s.price) : "—") + "</span></div>";
     }).join("") + "</div>" : '<p class="muted">No sales in the data name this company as CoStar’s true buyer or seller. CoStar may record it under a different entity name.</p>') + "</div>";
   openDrawer(html);
   var list = deals.map(function (p) { return p.s; });
@@ -1440,7 +1495,7 @@ function wireSearch() {
     var html = "", n = 0; opts = [];
     if (sales.length) {
       html += '<div class="grp caps">Sales</div>';
-      sales.forEach(function (s) { opts.push({t: "s", id: s.id}); html += '<div class="opt" role="option" data-i="' + (n++) + '"><span class="stchip">' + s.st + "</span><b>" + mark(s.name || s.addr, term) + '</b><span class="muted">' + esc(s.city || "") + " · " + fdate(s.date, true) + "</span></div>"; });
+      sales.forEach(function (s) { opts.push({t: "s", id: s.id}); html += '<div class="opt" role="option" data-i="' + (n++) + '"><span class="stchip">' + s.st + "</span>" + (s.mh ? '<span class="mhtag sm">MH</span>' : "") + "<b>" + mark(s.name || s.addr, term) + '</b><span class="muted">' + esc(s.city || "") + " · " + fdate(s.date, true) + "</span></div>"; });
     }
     if (cos.size) {
       html += '<div class="grp caps">Companies</div>';
@@ -1480,7 +1535,7 @@ var IMP_COLS = {"property name": "name", "property address": "addr", "property c
   "property zip code": "zip", "sale date": "date", "non-arms length reasons": "nal", "vacancy": "vac", "year built": "yb", "year renovated": "yr"};
 var IMP_NUM = {units: 1, price: 1, psf: 1, ppu: 1, cap: 1, vac: 1, yb: 1, yr: 1};
 var FIELDS = ["id", "st", "date", "name", "addr", "pf", "city", "county", "zip", "region", "ward", "wardQ", "quad", "units", "price", "ppu", "psf", "cap", "vac",
-  "yb", "yr", "seller", "buyer", "lb", "bb", "market", "sub", "nal", "alloc", "geo", "src", "upd"];
+  "yb", "yr", "seller", "buyer", "lb", "bb", "market", "sub", "nal", "mh", "mhQ", "alloc", "geo", "src", "upd"];
 function impNum(v) {
   if (v == null || v === "") return null;
   var f = typeof v === "number" ? v : parseFloat(String(v).replace(/[$,%\s]/g, ""));
@@ -1516,6 +1571,7 @@ function openImport() {
   if (!window.XLSX) { toast("The spreadsheet reader is still loading. Try again in a moment."); return; }
   dlg.innerHTML = '<div class="dlg-h"><h2 id="impTitle">Add a CoStar export</h2></div><div class="dlg-b">' +
     '<p class="muted" style="margin:0 0 14px">Export sales from CoStar with the usual MAMF columns (any date range; overlap is fine). Sales already here are matched and updated, new ones are added, mapped and assigned a region. Nothing is saved until you publish.</p>' +
+    '<label class="check" style="margin:0 0 12px"><input type="checkbox" id="impMh"> These are manufactured housing (mobile home park) sales</label>' +
     '<label class="drop" id="drop" tabindex="0"><b>Drop the .xlsx here</b>or click to choose a file<input type="file" accept=".xlsx,.xls,.csv" hidden></label>' +
     '<div id="impOut"></div></div><div class="dlg-f"><button class="btn ghost" id="impCancel">Cancel</button><button class="btn primary" id="impGo" disabled>Publish</button></div>';
   dlg.showModal();
@@ -1542,7 +1598,10 @@ async function readImport(file) {
     var hl = hdr.map(function (x) { return String(x || "").trim().toLowerCase(); });
     var missing = need.filter(function (n) { return hl.indexOf(n) < 0; });
     if (missing.length) throw new Error("The export is missing " + missing.join(", ") + ".");
-    var tag = "costar:" + new Date().toISOString().slice(0, 10), yNow = new Date().getFullYear();
+    /* the export's own date (CoStar puts it in the file name): an older export never overwrites newer data */
+    var fdm = /(\d{4}-\d{2}-\d{2})/.exec(file.name), fileDay = fdm ? fdm[1] : new Date().toISOString().slice(0, 10);
+    var tag = "costar:" + fileDay, yNow = new Date().getFullYear();
+    var newerThanFile = function (x) { var t = String(x.upd || x.src || "").replace(/^\w+:/, ""); return t > fileDay; };
     var rows = aoa.slice(hi + 1).map(function (v) { var r = impRow(hdr, v); return r && cleanRow(r, yNow); }).filter(Boolean);
     steps[0] = ["Read " + plural(rows.length, "row") + " from " + esc(file.name), "done"];
     var skipped = {state: 0, small: 0};
@@ -1551,13 +1610,26 @@ async function readImport(file) {
     var byBase = {}; D.sales.forEach(function (s) { var b = s.id.replace(/-\d+$/, ""); (byBase[b] = byBase[b] || []).push(s); });
     var bySt = {}; D.sales.forEach(function (s) { var k = streetGroup(s); (bySt[k] = bySt[k] || []).push(s); });
     var plan = {add: [], upd: [], same: 0}, newBySt = {}, usedIds = {};
+    var isMh = !!($("impMh") && $("impMh").checked), cityK = function (x) { return normAddr(x.city || ""); };
+    /* the same park sale already here as multifamily, often with renamed parties or other unit counts */
+    var mhTwin = function (x) {
+      return (bySt[streetGroup(x)] || []).filter(function (s) {
+        return cityK(s) === cityK(x) && sameBuilding(s, x) && dayGap(s, x) <= 10 &&
+          (!partiesConflict(s, x) || (s.price && s.price === x.price) || priceClose(s, x) || (s.units && s.units === x.units));
+      })[0];
+    };
+    var knownPark = function (x) { return (bySt[streetGroup(x)] || []).some(function (s) { return s.mh && cityK(s) === cityK(x) && sameBuilding(s, x); }); };
     for (var r of rows) {
       r.src = tag;
       var base = await saleId(r), cands = (byBase[base] || []).concat(plan.add.filter(function (x) { return x.id.replace(/-\d+$/, "") === base; }));
       var hit = cands.filter(function (s) { return foldOk(s, r); })[0];
       var sg = streetGroup(r);
       if (!hit) hit = (bySt[sg] || []).concat(newBySt[sg] || []).filter(function (s) { return sameSale(s, r); })[0];
+      if (!hit && isMh) hit = mhTwin(r);
+      if (isMh) r.mh = 1;
+      else if (!hit && knownPark(r)) { r.mh = 1; r.mhQ = "park"; }   /* a new sale of a park already known as MH */
       if (hit && plan.add.indexOf(hit) > -1) { plan.same++; continue; }       /* the same sale twice in one export */
+      if (hit && newerThanFile(hit)) { if (r.mh && !hit.mh) plan.upd.push({s: hit, ch: {mh: 1}}); else plan.same++; continue; }
       if (hit) {
         var ch = {};
         for (var k in r) {
@@ -1565,6 +1637,7 @@ async function readImport(file) {
           if (hit.alloc && (k === "price" || k === "ppu" || k === "psf")) continue;   /* keep the by-units split */
           ch[k] = r[k];
         }
+        if (isMh && hit.mhQ) ch.mhQ = null;
         if (Object.keys(ch).length) plan.upd.push({s: hit, ch: ch}); else plan.same++;
       } else {
         var n = 1, id = base;
@@ -1577,8 +1650,19 @@ async function readImport(file) {
       }
     }
     allocPortfolios(plan.add);
+    if (location.hostname === "localhost") window.__plan = plan;   /* local testing only */
+    /* every other sale of an MH park is MH too */
+    if (isMh) {
+      var touched = new Set(plan.upd.map(function (u) { return u.s; }));
+      plan.add.concat(plan.upd.map(function (u) { return u.s; })).forEach(function (p0) {
+        (bySt[streetGroup(p0)] || []).forEach(function (s) {
+          if (!s.mh && !touched.has(s) && cityK(s) === cityK(p0) && sameBuilding(s, p0)) { plan.upd.push({s: s, ch: {mh: 1, mhQ: "park"}}); touched.add(s); }
+        });
+      });
+    }
+    var nMh = plan.add.filter(function (r) { return r.mh; }).length + plan.upd.filter(function (u) { return u.ch.mh; }).length;
     steps.push(["Matched against " + n0(D.sales.length) + " sales: <b>" + n0(plan.add.length) + " new</b>, " + n0(plan.upd.length) + " updated, " + n0(plan.same) + " already here" +
-      (skipped.state ? " · " + skipped.state + " outside DC/MD/VA/WV/PA skipped" : "") + (skipped.small ? " · " + skipped.small + " under 5 units skipped" : ""), "done"]);
+      (nMh ? " · <b>" + n0(nMh) + " manufactured housing</b> (kept off MAMF Deals)" : "") + (skipped.state ? " · " + skipped.state + " outside DC/MD/VA/WV/PA skipped" : "") + (skipped.small ? " · " + skipped.small + " under 5 units skipped" : ""), "done"]);
     impSteps(steps);
     if (plan.add.length) {
       steps.push(["Finding map locations", "now"]); steps._p = 0; impSteps(steps);
