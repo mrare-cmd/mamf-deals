@@ -325,13 +325,33 @@ function groupBy(rows, fn) {
 }
 
 /* ------------------------------------------------------------------ filters */
-function blankFilter(st) { return {st: st, y0: Y0, y1: D.y1, regs: null, size: null, al: true, q: ""}; }
+/* PERIODS: a rolling window ending at the newest sale date (12m, 24m), year to date, or a calendar
+   year. A filter has either p (one of these) or a year range y0-y1. */
+var PERIODS = [{k: "12m", label: "Last 12 months", short: "12 mo"}, {k: "24m", label: "Last 24 months", short: "24 mo"}, {k: "ytd", label: "Year to date", short: "YTD"}];
+function isoMinus(iso, days) { return new Date(Date.parse(iso) - days * 864e5).toISOString().slice(0, 10); }
+function winOf(p) {
+  var b = D.asOf, y = +b.slice(0, 4);
+  if (p === "12m" || p === "24m") { var d = p === "12m" ? 365 : 730, a = isoMinus(b, d); return {a: a, b: b, pa: isoMinus(a, d), pb: a, label: p === "12m" ? "Last 12 months" : "Last 24 months"}; }
+  if (p === "ytd") return {a: (y - 1) + "-12-31", b: b, pa: (y - 2) + "-12-31", pb: (y - 1) + b.slice(4), label: y + " to date"};
+  if (/^\d{4}$/.test(p || "")) return {a: (+p - 1) + "-12-31", b: p + "-12-31", pa: (+p - 2) + "-12-31", pb: (+p - 1) + "-12-31", label: String(p)};
+  return {a: "0000", b: "9999", pa: null, pb: null, label: "Since " + Y0};
+}
+function winText(w) { return w.pa ? fdate(isoMinus(w.a, -1), true) + " – " + fdate(w.b < D.asOf ? w.b : D.asOf, true) : fdate(Y0 + "-01-01", true) + " – " + fdate(D.asOf, true); }
+function fYears(f) {
+  if (f.p) { var w = winOf(f.p), out = []; for (var y = +isoMinus(w.a, -1).slice(0, 4); y <= Math.min(D.y1, +w.b.slice(0, 4)); y++) out.push(y); return out; }
+  var o = []; for (var yy = f.y0; yy <= f.y1; yy++) o.push(yy); return o;
+}
+function fPeriodLabel(f) { return f.p ? winOf(f.p).label : f.y0 === Y0 && f.y1 === D.y1 ? "Since " + Y0 : f.y0 === f.y1 ? String(f.y0) : f.y0 + "–" + f.y1; }
+function blankFilter(st) { return {st: st, p: null, y0: Y0, y1: D.y1, regs: null, size: null, al: true, q: ""}; }
 function regOf(s, st) { return st ? s.region : s.st; }
 function passes(s, f, skip) {
   if (f.st && s.st !== f.st) return false;
-  if (skip !== "y" && (s._y < f.y0 || s._y > f.y1)) return false;
+  if (skip !== "y") {
+    if (f.p) { var w = f._w && f._w.k === f.p ? f._w : (f._w = Object.assign({k: f.p}, winOf(f.p))); if (s.date <= w.a || s.date > w.b) return false; }
+    else if (s._y < f.y0 || s._y > f.y1) return false;
+  }
   if (skip !== "r" && f.regs && !f.regs.has(regOf(s, f.st))) return false;
-  if (f.size && s._sz !== f.size) return false;
+  if (f.size && !f.size.has(s._sz)) return false;
   if (f.al && s._nm) return false;
   if (f.q && s._q.indexOf(f.q) < 0) return false;
   return true;
@@ -339,9 +359,10 @@ function passes(s, f, skip) {
 function filtered(f, skip) { return D.sales.filter(function (s) { return passes(s, f, skip); }); }
 function fToQuery(f) {
   var q = [];
-  if (f.y0 !== Y0 || f.y1 !== D.y1) q.push("y=" + f.y0 + (f.y1 !== f.y0 ? "-" + f.y1 : ""));
+  if (f.p) q.push("p=" + f.p);
+  else if (f.y0 !== Y0 || f.y1 !== D.y1) q.push("y=" + f.y0 + (f.y1 !== f.y0 ? "-" + f.y1 : ""));
   if (f.regs) q.push("r=" + encodeURIComponent(Array.from(f.regs).join("|")));
-  if (f.size) q.push("u=" + encodeURIComponent(f.size));
+  if (f.size) q.push("u=" + encodeURIComponent(Array.from(f.size).join("|")));
   if (!f.al) q.push("al=0");
   if (f.q) q.push("q=" + encodeURIComponent(f.q));
   return q.join("&");
@@ -350,13 +371,15 @@ function fFromQuery(st, qs) {
   var f = blankFilter(st), p = new URLSearchParams(qs || "");
   var y = /^(\d{4})(?:-(\d{4}))?$/.exec(p.get("y") || "");
   if (y) { f.y0 = Math.max(Y0, +y[1]); f.y1 = Math.min(D.y1, +(y[2] || y[1])); if (f.y1 < f.y0) f.y1 = f.y0; }
+  if (PERIODS.some(function (x) { return x.k === p.get("p"); })) f.p = p.get("p");
   if (p.get("r")) { var ok = regionsOf(st); f.regs = new Set(p.get("r").split("|").filter(function (r) { return ok.indexOf(r) > -1; })); if (!f.regs.size) f.regs = null; }
-  if (SIZES.some(function (z) { return z.k === p.get("u"); })) f.size = p.get("u");
+  if (p.get("u")) { f.size = new Set(p.get("u").split("|").filter(function (u) { return SIZES.some(function (z) { return z.k === u; }); })); if (!f.size.size || f.size.size === SIZES.length) f.size = null; }
   f.al = p.get("al") !== "0";
   f.q = (p.get("q") || "").toLowerCase();
   return f;
 }
-function fActive(f) { return f.y0 !== Y0 || f.y1 !== D.y1 || !!f.regs || !!f.size || !f.al || !!f.q; }
+function fCount(f) { return (f.p || f.y0 !== Y0 || f.y1 !== D.y1 ? 1 : 0) + (f.regs ? 1 : 0) + (f.size ? 1 : 0) + (f.al ? 0 : 1) + (f.q ? 1 : 0); }
+function fActive(f) { return fCount(f) > 0; }
 
 /* ------------------------------------------------------------------ routing */
 function parseHash() {
@@ -407,13 +430,33 @@ function loadTopo() {
 }
 function renderAtlas(app) {
   var page = h("div", {class: "page"}); app.appendChild(page);
-  var all = agg(D.sales), byState = groupBy(D.sales, function (s) { return s.st; });
-  var first = D.sales.reduce(function (m, s) { return s.date < m ? s.date : m; }, "9999");
-  var asOfT = Date.parse(D.asOf), y12 = new Date(asOfT - 365 * 864e5).toISOString().slice(0, 10), y24 = new Date(asOfT - 730 * 864e5).toISOString().slice(0, 10);
+  var ap = new URLSearchParams(parseHash().qs).get("p") || "12m";
+  if (!(PERIODS.some(function (x) { return x.k === ap; }) || ap === "all" || /^\d{4}$/.test(ap))) ap = "12m";
+  V.ap = ap;
+  var w = winOf(ap === "all" ? null : ap);
+  /* the Markets page counts market sales, as the market pages do by default */
+  var mkt = D.sales.filter(function (s) { return !s._nm; });
+  var cur = mkt.filter(function (s) { return s.date > w.a && s.date <= w.b; });
+  var prv = w.pa ? mkt.filter(function (s) { return s.date > w.pa && s.date <= w.pb; }) : null;
+  var all = agg(cur), byState = groupBy(cur, function (s) { return s.st; }), prevBy = prv ? groupBy(prv, function (s) { return s.st; }) : null;
+  var allBy = groupBy(mkt, function (s) { return s.st; });
 
-  page.appendChild(h("div", {class: "atlas-title"},
-    '<div><div class="caps">5+ unit multifamily sales</div><h1>Where the region’s apartments traded</h1></div>' +
-    '<p>' + n0(all.n) + " recorded sales and " + money(all.vol) + " of priced volume across five markets, " + fdate(first) + " to " + fdate(D.asOf) + ". Choose a market to see it by region, year, size, broker and party.</p>"));
+  var head = h("div", {class: "atlas-head"});
+  head.innerHTML = '<div><h1>Markets</h1><p>' + n0(all.n) + " sales · " + money(all.vol) + " priced volume · " + esc(w.label) + ", " + winText(w) +
+    " · CoStar, 5+ unit buildings, market sales</p></div>" + '<div class="period"><span class="caps">Period</span><div class="pctl"></div></div>';
+  page.appendChild(head);
+  var ctl = head.querySelector(".pctl"); ctl.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap";
+  var seg = h("div", {class: "seg", role: "group", "aria-label": "Period"});
+  PERIODS.concat([{k: "all", label: "Since " + Y0}]).forEach(function (x) {
+    var b = h("button", {type: "button", "aria-pressed": ap === x.k ? "true" : "false"}, x.k === "ytd" ? "Year to date" : x.label);
+    b.onclick = function () { setAtlasPeriod(x.k); };
+    seg.appendChild(b);
+  });
+  var sel = h("select", {"aria-label": "Calendar year", class: /^\d{4}$/.test(ap) ? "on" : ""});
+  sel.innerHTML = '<option value="">Calendar year…</option>' + (function () { var o = ""; for (var y = D.y1; y >= Y0; y--) o += '<option value="' + y + '"' + (String(y) === ap ? " selected" : "") + ">" + y + (y === D.y1 ? " (to date)" : "") + "</option>"; return o; })();
+  sel.onchange = function () { if (sel.value) setAtlasPeriod(sel.value); };
+  ctl.append(seg, sel);
+
   var grid = h("div", {class: "atlas"}); page.appendChild(grid);
   var left = h("div"); grid.appendChild(left);
   var mapWrap = h("div", {class: "atlas-map"}); left.appendChild(mapWrap);
@@ -421,19 +464,22 @@ function renderAtlas(app) {
 
   var right = h("div"); grid.appendChild(right);
   var led = h("div", {class: "ledger", role: "list"}); right.appendChild(led);
-  led.appendChild(h("div", {class: "ledger-h"}, '<span class="caps">Market</span><span class="caps">Sales</span><span class="caps">Volume</span><span class="caps">Last 12 mo</span><span class="caps">' + Y0 + "–" + String(D.y1).slice(2) + "</span>"));
+  led.appendChild(h("div", {class: "ledger-h"}, '<span class="caps">Market</span><span class="caps">Sales</span><span class="caps">Volume</span><span class="caps">' + (prv ? "vs prior" : "Avg $/unit") + '</span><span class="caps">By year</span>'));
+  var yr = /^\d{4}$/.test(ap) ? +ap : null;
+  var inYears = fYears({p: yr || ap === "all" ? null : ap, y0: yr || Y0, y1: yr || D.y1});
   STATES.forEach(function (st) {
-    var rows = byState.get(st.k) || [], a = agg(rows);
-    var l12 = rows.filter(function (s) { return s.date > y12; }).length, p12 = rows.filter(function (s) { return s.date > y24 && s.date <= y12; }).length;
-    var ch = p12 ? (l12 - p12) / p12 : null;
-    var years = []; for (var y = Y0; y <= D.y1; y++) years.push(rows.filter(function (s) { return s._y === y; }).length);
+    var rows = byState.get(st.k) || [], a = agg(rows), pn = prevBy ? (prevBy.get(st.k) || []).length : null;
+    var ch = pn ? (a.n - pn) / pn : null;
+    var everyRow = allBy.get(st.k) || [];
+    var years = []; for (var y = Y0; y <= D.y1; y++) years.push(everyRow.filter(function (s) { return s._y === y; }).length);
     var mx = Math.max.apply(null, years.concat([1]));
-    var row = h("a", {class: "lrow", href: hrefFor("state", st.k), "data-st": st.k, role: "listitem"},
+    var row = h("a", {class: "lrow", href: stateHref(st.k, ap), "data-st": st.k, role: "listitem"},
       '<div class="lname">' + esc(st.short) + "<small>" + plural(regionsOf(st.k).length, st.k === "DC" ? "ward" : "region") + "</small></div>" +
       '<div class="v num">' + n0(a.n) + "<small>" + n0(a.units) + " units</small></div>" +
       '<div class="v num">' + money(a.vol) + "<small>" + money(a.ppu) + " per unit</small></div>" +
-      '<div class="v num">' + n0(l12) + "<small>" + (ch == null ? "&nbsp;" : '<span style="color:' + (ch >= 0 ? "var(--up)" : "var(--down)") + '">' + (ch >= 0 ? "+" : "") + Math.round(ch * 100) + "%</span> vs prior") + "</small></div>" +
-      '<div class="spark" aria-hidden="true">' + years.map(function (v, i) { return '<i class="' + (Y0 + i === D.y1 ? "cur" : "") + '" style="height:' + Math.max(1, Math.round(v / mx * 26)) + 'px" title="' + (Y0 + i) + ": " + v + '"></i>'; }).join("") + "</div>");
+      (prv ? '<div class="v num">' + (ch == null ? "—" : '<span style="color:' + (ch >= 0 ? "var(--up)" : "var(--down)") + '">' + (ch >= 0 ? "+" : "−") + Math.abs(Math.round(ch * 100)) + "%</span>") + "<small>" + n0(pn) + " before</small></div>"
+           : '<div class="v num">' + usd(a.ppu) + "<small>median " + money(a.ppuMed) + "</small></div>") +
+      '<div class="spark" aria-hidden="true">' + years.map(function (v, i) { return '<i class="' + (inYears.indexOf(Y0 + i) > -1 ? "cur" : "") + '" style="height:' + Math.max(1, Math.round(v / mx * 26)) + 'px" title="' + (Y0 + i) + ": " + v + '"></i>'; }).join("") + "</div>");
     row.setAttribute("aria-label", st.short + ", " + a.n + " sales");
     row.addEventListener("mouseenter", function () { atlasHot(st.k); });
     row.addEventListener("mouseleave", function () { atlasHot(null); });
@@ -442,12 +488,13 @@ function renderAtlas(app) {
     row.addEventListener("click", function (e) { e.preventDefault(); goState(st.k); });
     led.appendChild(row);
   });
-  led.appendChild(h("div", {class: "ledger-foot"}, "<span>" + n0(all.n) + " sales · " + money(all.vol) + "</span><span>CoStar · through " + fdate(D.asOf) + "</span>"));
+  var tch = prv && prv.length ? (all.n - prv.length) / prv.length : null;
+  led.appendChild(h("div", {class: "ledger-foot"}, "<span>" + n0(all.n) + " sales · " + money(all.vol) + (tch != null ? " · " + (tch >= 0 ? "+" : "−") + Math.abs(Math.round(tch * 100)) + "% on the prior period" : "") + "</span><span>Through " + fdate(D.asOf) + "</span>"));
 
   var latest = h("div", {class: "latest"}); right.appendChild(latest);
-  latest.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Latest recorded</h2><span class="note">Newest sale dates CoStar has published</span><span class="tools"><a class="link" href="#/sales">All sales</a></span>'));
+  latest.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Latest recorded</h2><span class="note">Newest sale dates in CoStar</span><span class="tools"><a class="link" href="#/sales">All sales</a></span>'));
   var recent = D.sales.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 9);
-  recent.forEach(function (s, i) {
+  recent.forEach(function (s) {
     var r = h("div", {class: "row", tabindex: "0", role: "button"},
       '<span class="d num">' + fdate(s.date, true) + '</span><span class="a"><span class="stchip">' + s.st + "</span>" + esc(s.name || s.addr) + "<small>" + esc(s.name ? s.addr + ", " + (s.city || "") : s.city || "") + "</small></span>" +
       '<span class="p num">' + (s.price ? money(s.price) : '<span class="muted">no price</span>') + ' <span class="muted small">· ' + n0(s.units) + " u</span></span>");
@@ -459,17 +506,28 @@ function renderAtlas(app) {
   loadTopo().then(function (topo) { if (V.route === "atlas") drawAtlas(mapWrap, topo, byState); })
     .catch(function (e) { mapWrap.innerHTML = '<div class="boot"><b>The map outline did not load.</b>' + esc(e.message) + " — the market list still works.</div>"; });
 }
+function setAtlasPeriod(p) {
+  history.replaceState(null, "", p === "12m" ? "#/" : "#/?p=" + p);
+  onRoute();
+}
+/* a market page opened from the Markets page keeps its period */
+function stateHref(k, ap) {
+  var f = blankFilter(k);
+  if (/^\d{4}$/.test(ap || "")) { f.y0 = f.y1 = +ap; }
+  else if (ap && ap !== "all") f.p = ap;
+  return hrefFor("state", k, null, f);
+}
 function atlasHot(k) {
   document.querySelectorAll(".st, .st-label, .lrow, .inset-ring").forEach(function (el) { el.classList.toggle("on", !!k && el.dataset.st === k); });
 }
 function goState(k) {
   var A = D.atlas;
-  if (!A || matchMedia("(prefers-reduced-motion: reduce)").matches) { location.hash = hrefFor("state", k); return; }
+  if (!A || matchMedia("(prefers-reduced-motion: reduce)").matches) { location.hash = stateHref(k, V.ap); return; }
   /* zoom the chosen market to fill the frame, then go */
   var b = A.bounds[k], W = A.W, H = A.H, dx = b[1][0] - b[0][0], dy = b[1][1] - b[0][1];
   var sc = Math.min(8, .9 / Math.max(dx / W, dy / H)), tx = W / 2 - sc * (b[0][0] + b[1][0]) / 2, ty = H / 2 - sc * (b[0][1] + b[1][1]) / 2;
   /* the timer covers a background tab, where animation frames (and so the transition's end) never come */
-  var done = false, go = function () { if (!done) { done = true; location.hash = hrefFor("state", k); } };
+  var done = false, go = function () { if (!done) { done = true; location.hash = stateHref(k, V.ap); } };
   A.g.transition().duration(420).ease(d3.easeCubicInOut).attr("transform", "translate(" + tx + "," + ty + ") scale(" + sc + ")")
     .style("opacity", .35).on("end", go);
   setTimeout(go, 520);
@@ -587,7 +645,15 @@ function renderStateBody() {
 function buildFilterBar(bar, onChange) {
   V.onF = onChange;
   bar.innerHTML = "";
-  var yg = h("div", {class: "fgroup"}, '<span class="caps">Years</span>');
+  var pg = h("div", {class: "fgroup"}, '<span class="caps">Period</span>');
+  var pseg = h("div", {class: "seg pseg", role: "group", "aria-label": "Period"});
+  PERIODS.concat([{k: "", short: "All"}]).forEach(function (x) {
+    var b = h("button", {type: "button", "data-p": x.k, title: x.label || "Every year since " + Y0}, x.short);
+    b.addEventListener("click", function () { V.f.p = x.k || null; V.f.y0 = Y0; V.f.y1 = D.y1; V.onF(); });
+    pseg.appendChild(b);
+  });
+  pg.appendChild(pseg); bar.appendChild(pg);
+  var yg = h("div", {class: "fgroup"}, '<span class="caps">Or pick years</span>');
   var ys = h("div", {class: "years", role: "group", "aria-label": "Sale years. Click one year, drag or shift-click for a range."});
   for (var y = Y0; y <= D.y1; y++) {
     var b = h("button", {class: "yr", "data-y": y, type: "button"}, "<i></i><span>" + y + "</span>");
@@ -599,8 +665,8 @@ function buildFilterBar(bar, onChange) {
     var b = e.target.closest(".yr"); if (!b) return;
     var y = +b.dataset.y, f = V.f;
     e.preventDefault();
-    if (e.shiftKey) { drag = {a: f.y0 === f.y1 ? f.y0 : f.y0, moved: true}; setYears(Math.min(drag.a, y), Math.max(drag.a, y)); return; }
-    drag = {a: y, moved: false, was: [f.y0, f.y1]};
+    if (e.shiftKey) { drag = {a: f.y0, moved: true}; setYears(Math.min(drag.a, y), Math.max(drag.a, y)); return; }
+    drag = {a: y, moved: false, was: f.p ? [0, 0] : [f.y0, f.y1]};
     ys.setPointerCapture(e.pointerId);
   });
   ys.addEventListener("pointermove", function (e) {
@@ -629,9 +695,9 @@ function buildFilterBar(bar, onChange) {
   var rg = h("div", {class: "fgroup"}, '<span class="caps">' + (V.f.st ? (V.f.st === "DC" ? "Wards" : "Regions") : "Markets") + "</span>");
   var chips = h("div", {class: "chips"});
   regionsOf(V.f.st).forEach(function (r) {
-    var c = h("button", {class: "chip", type: "button", "data-r": r, "aria-pressed": "true", title: "Click to show only this one. Ctrl/Cmd-click to add or remove it."},
+    var c = h("button", {class: "chip", type: "button", "data-r": r, "aria-pressed": "false"},
       '<span class="sw" style="background:' + regionColor(V.f.st, r) + '"></span>' + esc(V.f.st ? r : ST[r].short));
-    c.addEventListener("click", function (e) { toggleRegion(r, e.ctrlKey || e.metaKey); });
+    c.addEventListener("click", function () { toggleRegion(r); });
     c.addEventListener("mouseenter", function () { hotRegion(r); });
     c.addEventListener("mouseleave", function () { hotRegion(null); });
     chips.appendChild(c);
@@ -642,7 +708,7 @@ function buildFilterBar(bar, onChange) {
   var seg = h("div", {class: "seg", role: "group", "aria-label": "Building size"});
   [{k: null, label: "All"}].concat(SIZES).forEach(function (z) {
     var b = h("button", {type: "button", "data-z": z.k || ""}, z.label);
-    b.addEventListener("click", function () { V.f.size = z.k; V.onF(); });
+    b.addEventListener("click", function () { toggleSize(z.k); });
     seg.appendChild(b);
   });
   sg.appendChild(seg); bar.appendChild(sg);
@@ -653,48 +719,52 @@ function buildFilterBar(bar, onChange) {
   al.querySelector("input").addEventListener("change", function (e) { V.f.al = e.target.checked; V.onF(); });
   og.appendChild(al); bar.appendChild(og);
 
-  var reset = h("button", {class: "link freset", type: "button"}, "Clear filters");
+  var reset = h("button", {class: "freset", type: "button"}, '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg><span>Clear filters</span>');
   reset.addEventListener("click", function () { var q = V.f.q; V.f = blankFilter(V.f.st); V.f.q = V.tab === "sales" || V.route === "sales" ? q : ""; V.onF(); });
   bar.appendChild(reset);
   bar.appendChild(h("div", {class: "fsummary", "aria-live": "polite"}));
 }
-function setYears(a, b, quiet) { V.f.y0 = a; V.f.y1 = b; if (quiet) updateFilterBar(); else V.onF(); }
-function toggleRegion(r, add) {
-  var f = V.f, all = regionsOf(f.st);
-  if (add) {
-    var s = new Set(f.regs || all);
-    if (s.has(r)) s.delete(r); else s.add(r);
-    f.regs = s.size === all.length || !s.size ? null : s;
-  } else {
-    f.regs = f.regs && f.regs.size === 1 && f.regs.has(r) ? null : new Set([r]);
-  }
-  V.onF();
+function setYears(a, b, quiet) { V.f.p = null; V.f.y0 = a; V.f.y1 = b; if (quiet) updateFilterBar(); else V.onF(); }
+/* multi-select: nothing picked = everything; each click adds or removes one; picking them all (or
+   removing the last) goes back to everything */
+function toggleIn(set, k, n) {
+  var s = new Set(set || []);
+  if (s.has(k)) s.delete(k); else s.add(k);
+  return !s.size || s.size === n ? null : s;
 }
+function toggleRegion(r) { V.f.regs = toggleIn(V.f.regs, r, regionsOf(V.f.st).length); V.onF(); }
+function toggleSize(k) { V.f.size = k ? toggleIn(V.f.size, k, SIZES.length) : null; V.onF(); }
 function updateFilterBar() {
   var bar = V.bar, f = V.f; if (!bar) return;
-  var base = filtered(f, "y"), counts = {};
+  var base = filtered(f, "y"), counts = {}, fy = fYears(f);
+  bar.querySelectorAll(".pseg button").forEach(function (b) { b.setAttribute("aria-pressed", (b.dataset.p ? f.p === b.dataset.p : !f.p && f.y0 === Y0 && f.y1 === D.y1) ? "true" : "false"); });
   base.forEach(function (s) { counts[s._y] = (counts[s._y] || 0) + 1; });
   var mx = Math.max.apply(null, Object.values(counts).concat([1]));
   bar.querySelectorAll(".yr").forEach(function (b) {
     var y = +b.dataset.y, n = counts[y] || 0;
     b.querySelector("i").style.height = Math.max(2, Math.round(n / mx * 26)) + "px";
-    b.classList.toggle("in", y >= f.y0 && y <= f.y1);
-    b.setAttribute("aria-pressed", y >= f.y0 && y <= f.y1 ? "true" : "false");
+    var inR = fy.indexOf(y) > -1;
+    b.classList.toggle("in", inR); b.classList.toggle("soft", !!f.p && inR);
+    b.setAttribute("aria-pressed", inR ? "true" : "false");
     b.title = y + ": " + plural(n, "sale") + (y === D.y1 ? " (through " + fdate(D.asOf) + ")" : "");
   });
   var rc = {}; filtered(f, "r").forEach(function (s) { var k = regOf(s, f.st); rc[k] = (rc[k] || 0) + 1; });
   bar.querySelectorAll(".chip").forEach(function (c) {
-    var r = c.dataset.r, on = !f.regs || f.regs.has(r);
-    c.setAttribute("aria-pressed", on ? "true" : "false");
-    c.title = (f.st ? r : ST[r].short) + ": " + plural(rc[r] || 0, "sale") + ". Click to show only this one; Ctrl/Cmd-click to add or remove.";
+    var r = c.dataset.r, sel = !!f.regs && f.regs.has(r);
+    c.setAttribute("aria-pressed", sel ? "true" : "false");
+    c.classList.toggle("off", !!f.regs && !sel);
+    c.title = (f.st ? r : ST[r].short) + ": " + plural(rc[r] || 0, "sale") + ". Click to " + (sel ? "remove it from" : "add it to") + " the selection.";
   });
-  bar.querySelectorAll(".seg button").forEach(function (b) { b.setAttribute("aria-pressed", (b.dataset.z || null) === f.size ? "true" : "false"); });
+  bar.querySelectorAll(".seg button[data-z]").forEach(function (b) { var z = b.dataset.z; b.setAttribute("aria-pressed", (z ? !!f.size && f.size.has(z) : !f.size) ? "true" : "false"); });
   bar.querySelector(".check input").checked = f.al;
-  bar.querySelector(".freset").hidden = !fActive(f);
+  var nf = fCount(f), rb = bar.querySelector(".freset");
+  rb.classList.toggle("on", nf > 0); rb.disabled = !nf;
+  rb.querySelector("span").textContent = nf ? "Clear " + plural(nf, "filter") : "No filters";
   var rows = filtered(f), tot = f.st ? D.sales.filter(function (s) { return s.st === f.st; }).length : D.sales.length, bits = [];
-  if (f.y0 !== Y0 || f.y1 !== D.y1) bits.push(f.y0 === f.y1 ? String(f.y0) : f.y0 + "–" + f.y1);
+  if (f.p) bits.push(winOf(f.p).label + " (" + winText(winOf(f.p)) + ")");
+  else if (f.y0 !== Y0 || f.y1 !== D.y1) bits.push(f.y0 === f.y1 ? String(f.y0) : f.y0 + "–" + f.y1);
   if (f.regs) bits.push(Array.from(f.regs).map(function (r) { return f.st ? r : ST[r].short; }).join(", "));
-  if (f.size) bits.push(f.size.replace("-", "–") + " units");
+  if (f.size) bits.push(SIZES.filter(function (z) { return f.size.has(z.k); }).map(function (z) { return z.label; }).join(", ") + " units");
   if (!f.al) bits.push("incl. non-market transfers");
   if (f.q) bits.push("“" + esc(f.q) + "”");
   bar.querySelector(".fsummary").innerHTML = "Showing <b>" + n0(rows.length) + "</b> of " + n0(tot) + " sales" + (bits.length ? " · " + bits.join(" · ") : "");
@@ -734,14 +804,21 @@ function fillOverview() {
   var f = V.f, rows = filtered(f), a = agg(rows);
   V.rows = rows;
   /* comparison: same window one period earlier, same other filters */
-  var span = f.y1 - f.y0 + 1, prev = null;
-  if (f.y0 - span >= Y0 && f.y1 < D.y1) prev = agg(filtered(Object.assign({}, f, {y0: f.y0 - span, y1: f.y1 - span})));
+  var span = f.y1 - f.y0 + 1, prev = null, vs = "";
+  if (f.p) {
+    var w = winOf(f.p);
+    prev = agg(filtered(Object.assign({}, f, {p: null}), "y").filter(function (s) { return s.date > w.pa && s.date <= w.pb; }));
+    vs = " vs prior period";
+  } else if (f.y0 - span >= Y0 && f.y1 < D.y1) {
+    prev = agg(filtered(Object.assign({}, f, {y0: f.y0 - span, y1: f.y1 - span})));
+    vs = " vs " + (f.y0 - span) + (span > 1 ? "–" + (f.y1 - span) : "");
+  }
   function delta(cur, old) {
     if (!prev || old == null || cur == null || !old) return "";
     var d = (cur - old) / old;
     return ' <span class="' + (d >= 0 ? "up" : "down") + '">' + (d >= 0 ? "↑" : "↓") + Math.abs(Math.round(d * 100)) + "%</span>";
   }
-  var vs = prev ? " vs " + (f.y0 - span) + (span > 1 ? "–" + (f.y1 - span) : "") : "";
+  if (!prev) vs = "";
   $("kpis").innerHTML = [
     ["Sales", n0(a.n), plural(a.units, "unit") + delta(a.n, prev && prev.n) + vs],
     ["Priced volume", money(a.vol), n0(a.priced) + " with a price" + delta(a.vol, prev && prev.vol)],
@@ -766,7 +843,7 @@ function fillOverview() {
 /* ---------------------------------------------------------------- year chart */
 function drawYearChart() {
   var f = V.f, st = V.st, rows = V.rows, m = METRIC[V.yrMetric];
-  var years = []; for (var y = f.y0; y <= f.y1; y++) years.push(y);
+  var years = fYears(f);
   var regs = regionsOf(st).filter(function (r) { return !f.regs || f.regs.has(r); });
   var by = groupBy(rows, function (s) { return s._y + "|" + s.region; }), byY = groupBy(rows, function (s) { return s._y; });
   var series = regs.map(function (r) {
@@ -876,7 +953,7 @@ function drawSizeTable() {
   var by = groupBy(rows, function (s) { return s._sz + "|" + s.region; });
   var cells = [], mx = 0;
   SIZES.forEach(function (z) { regs.forEach(function (r) { var x = by.get(z.k + "|" + r), v = x ? m.of(agg(x)) : null; cells.push(v); if (v > mx) mx = v; }); });
-  $("szNote").textContent = (f.y0 === f.y1 ? f.y0 : f.y0 + "–" + f.y1) + " · " + m.label.toLowerCase() + " by building size";
+  $("szNote").textContent = fPeriodLabel(f) + " · " + m.label.toLowerCase() + " by building size";
   var html = '<div class="tbl-wrap"><table class="t heat"><thead><tr><th>Units</th>' + regs.map(function (r) { return '<th class="r">' + esc(r) + "</th>"; }).join("") + '<th class="r">All</th></tr></thead><tbody>';
   SIZES.forEach(function (z) {
     html += "<tr><td>" + z.label + "</td>";
@@ -893,7 +970,7 @@ function drawSizeTable() {
   $("szTable").innerHTML = html;
   $("szTable").querySelectorAll("td[data-z]").forEach(function (td) {
     td.style.cursor = "pointer";
-    td.addEventListener("click", function () { V.f.size = td.dataset.z; V.f.regs = new Set([td.dataset.r]); V.onF(); });
+    td.addEventListener("click", function () { V.f.size = new Set([td.dataset.z]); V.f.regs = new Set([td.dataset.r]); V.onF(); });
     td.title = "Focus on " + td.dataset.z + " units in " + td.dataset.r;
   });
 }
@@ -912,7 +989,7 @@ function drawFirms() {
   });
   html += "</tbody></table></div>";
   $("firmTable").innerHTML = html;
-  var f = V.f, years = []; for (var y = f.y0; y <= f.y1; y++) years.push(y);
+  var f = V.f, years = fYears(f);
   var series = data.map(function (d) { var by = groupBy(d.rows, function (s) { return s._y; }); return {key: d.f.k, color: d.f.c, vals: years.map(function (y) { return (by.get(y) || []).length; })}; });
   legend($("firmLegend"), series, true);
   $("firmLegend").querySelector("span:last-child").remove();
@@ -939,7 +1016,7 @@ function drawSubmarkets() {
 }
 function drawZipTable() {
   var f = V.f, m = METRIC[V.zipMetric], rows = V.rows.filter(function (s) { return s.county === "Philadelphia"; });
-  var years = []; for (var y = f.y0; y <= f.y1; y++) years.push(y);
+  var years = fYears(f);
   var byZ = groupBy(rows, function (s) { return (s.zip || "").slice(0, 5) || null; });
   var zips = Array.from(byZ.keys()).sort(function (a, b) { return m.of(agg(byZ.get(b))) - m.of(agg(byZ.get(a))); });
   var mx = 0, by = groupBy(rows, function (s) { return (s.zip || "").slice(0, 5) + "|" + s._y; });
@@ -1051,9 +1128,9 @@ function updateStateMap() {
     colorOf = function (s) { return s._ppu ? PPU_C(sc(s._ppu)) : "#b9bdc3"; };
     leg = '<div class="row"><span>' + usd(q[0]) + '</span><span style="flex:1;height:8px;border-radius:2px;background:linear-gradient(90deg,' + [0, .33, .66, 1].map(PPU_C).join(",") + ')"></span><span>' + usd(q[2]) + '</span></div><div class="muted">Median ' + usd(q[1]) + " per unit · grey = no price</div>";
   } else if (V.mapColor === "year") {
-    var span = Math.max(1, f.y1 - f.y0);
-    colorOf = function (s) { return YR_C((s._y - f.y0) / span); };
-    leg = '<div class="row"><span>' + f.y0 + '</span><span style="flex:1;height:8px;border-radius:2px;background:linear-gradient(90deg,' + YR_C(0) + "," + YR_C(1) + ')"></span><span>' + f.y1 + "</span></div>";
+    var fy = fYears(f), ya = fy[0], yb = fy[fy.length - 1], span = Math.max(1, yb - ya);
+    colorOf = function (s) { return YR_C((s._y - ya) / span); };
+    leg = '<div class="row"><span>' + ya + '</span><span style="flex:1;height:8px;border-radius:2px;background:linear-gradient(90deg,' + YR_C(0) + "," + YR_C(1) + ')"></span><span>' + yb + "</span></div>";
   } else {
     colorOf = function (s) { return regionColor(st, s.region); };
     leg = (st === "DC" ? "Wards" : "Regions") + " shaded; click one to focus it";

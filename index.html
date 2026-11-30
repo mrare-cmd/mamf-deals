@@ -6,12 +6,12 @@
 <title>MAMF Deals</title>
 <meta name="description" content="Greysteel MAMF: multifamily sales of 5+ unit buildings in DC, Maryland, Virginia, West Virginia and Pennsylvania.">
 <meta name="robots" content="noindex">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181C'/%3E%3Cpath d='M8 23V10l8 7 8-7v13' fill='none' stroke='%23F6F5F1' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Crect width='26' height='26' rx='6' fill='%2315181C'/%3E%3Crect x='5' y='13' width='3' height='8' fill='%23F6F5F1'/%3E%3Crect x='9.5' y='8' width='3' height='13' fill='%23F6F5F1'/%3E%3Crect x='14' y='11' width='3' height='10' fill='%23F6F5F1'/%3E%3Crect x='18.5' y='5' width='3' height='16' fill='%236F9BFF'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..900&display=swap" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
-<link href="app.css?v=1" rel="stylesheet">
+<link href="app.css?v=4" rel="stylesheet">
 </head>
 <body>
 <div id="progress" aria-hidden="true"></div>
@@ -19,7 +19,7 @@
 <!-- sign-in -->
 <section id="gate" class="gate" hidden>
   <div class="gate-in">
-    <div class="wordmark lg">MAMF <span>Deals</span></div>
+    <div class="brand lg"><svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect class="bg" width="26" height="26" rx="6"/><rect class="bar b1" x="5" y="13" width="3" height="8" rx=".6"/><rect class="bar b2" x="9.5" y="8" width="3" height="13" rx=".6"/><rect class="bar b3" x="14" y="11" width="3" height="10" rx=".6"/><rect class="bar b4 hi" x="18.5" y="5" width="3" height="16" rx=".6"/></svg><span class="brand-name"><b>MAMF</b><i></i><span>Deals</span></span></div>
     <p class="gate-lede">Every recorded sale of a 5+ unit apartment building in DC, Maryland, Virginia, West Virginia and Pennsylvania since 2019.</p>
     <button id="gateBtn" class="btn primary">Sign in with Microsoft</button>
     <p id="gateMsg" class="gate-msg" role="status"></p>
@@ -28,7 +28,7 @@
 </section>
 
 <header class="top" id="top" hidden>
-  <a class="wordmark" href="#/" aria-label="MAMF Deals, home">MAMF <span>Deals</span></a>
+  <a class="brand" href="#/" aria-label="MAMF Deals, home"><svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect class="bg" width="26" height="26" rx="6"/><rect class="bar b1" x="5" y="13" width="3" height="8" rx=".6"/><rect class="bar b2" x="9.5" y="8" width="3" height="13" rx=".6"/><rect class="bar b3" x="14" y="11" width="3" height="10" rx=".6"/><rect class="bar b4 hi" x="18.5" y="5" width="3" height="16" rx=".6"/></svg><span class="brand-name"><b>MAMF</b><i></i><span>Deals</span></span></a>
   <nav class="topnav" aria-label="Sections">
     <a href="#/" data-nav="atlas">Markets</a>
     <a href="#/sales" data-nav="sales">All sales</a>
@@ -69,7 +69,7 @@
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=3"></script>
 <script>
 /* ---- presence: who is on the tools right now, and for how long ----
    While this page is visible and someone has used the mouse or keyboard in
