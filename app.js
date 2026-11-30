@@ -524,11 +524,10 @@ function setAtlasPeriod(p) {
   history.replaceState(null, "", "#/" + (q ? "?" + q : ""));
   onRoute();
 }
-/* a market page opened from the Markets page keeps its period */
-function stateHref(k, ap) {
+/* a market page opened from the Markets page starts on every year (Mason, 2026-11-30); only the
+   manufactured-housing choice carries over */
+function stateHref(k) {
   var f = blankFilter(k);
-  if (/^\d{4}$/.test(ap || "")) { f.y0 = f.y1 = +ap; }
-  else if (ap && ap !== "all") f.p = ap;
   if (V.amh) f.mh = 1;
   return hrefFor("state", k, null, f);
 }
