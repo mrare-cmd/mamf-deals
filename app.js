@@ -43,7 +43,7 @@ var SIZES = [
 ];
 /* the workbook's brokerage comparison: listing-broker company names containing these */
 var FIRMS = [
-  {k: "Greysteel", re: /greysteel/i, c: "#15181c"},
+  {k: "Greysteel", re: /greysteel/i, c: "#1f5fd6"},
   {k: "Marcus & Millichap", re: /marcus\s*&\s*millichap/i, c: "#4e8a84"},
   {k: "CBRE", re: /\bcbre\b/i, c: "#c39a45"},
   {k: "Berkadia", re: /berkadia/i, c: "#b5643f"},
@@ -275,10 +275,45 @@ function allocPortfolios(rows) {
 /* ------------------------------------------------------------------ derive */
 function sizeOf(u) { for (var i = 0; i < SIZES.length; i++) if (u >= SIZES[i].lo && u <= SIZES[i].hi) return SIZES[i].k; return null; }
 function firmOf(lb) { if (!lb) return null; for (var i = 0; i < FIRMS.length; i++) if (FIRMS[i].re.test(lb)) return FIRMS[i].k; return null; }
+/* Brokerages. CoStar's broker field reads "Firm | Firm | Office" and spells one firm many ways, so each name is
+   folded into one firm before counting market share (Greysteel Holdings = Greysteel; Thalhimer = Cushman &
+   Wakefield; Institutional Property Advisors = Marcus & Millichap). GREA is a different firm (it lists deals
+   alongside Greysteel every year). A franchise's office name after its brand ("SVN | Three Rivers…",
+   "Colliers | Virginia") is the same firm. A co-listed sale counts for each firm on it. */
+var GS = "Greysteel", GS_C = "#1f5fd6";
+var BR_SERIES = ["#4e8a84", "#c39a45", "#b5643f", "#7c6a9e", "#6e8b3d", "#9c4f6b", "#5b6f8a", "#a0795a", "#3f7f9f", "#8a949e"];
+var BROKER_FOLD = [
+  [/greysteel/i, "Greysteel"], [/marcus\s*&?\s*millichap|institutional property advisors/i, "Marcus & Millichap"], [/\bcbre\b/i, "CBRE"],
+  [/berkadia/i, "Berkadia"], [/\bjll\b|jones lang/i, "JLL"], [/newmark/i, "Newmark"], [/cushman|thalhimer/i, "Cushman & Wakefield"],
+  [/colliers/i, "Colliers"], [/\bsvn\b/i, "SVN"], [/keller\s*williams|^kw\b|^kwr$/i, "Keller Williams"], [/walker\s*&\s*dunlop/i, "Walker & Dunlop"],
+  [/northmarq/i, "Northmarq"], [/eastdil/i, "Eastdil Secured"], [/transwestern/i, "Transwestern"], [/long\s*&\s*foster/i, "Long & Foster"],
+  [/re\/?max/i, "RE/MAX"], [/coldwell\s*banker/i, "Coldwell Banker"], [/berkshire hathaway/i, "Berkshire Hathaway HomeServices"],
+  [/\bexp realty/i, "eXp Realty"], [/weichert/i, "Weichert"], [/avison young/i, "Avison Young"], [/^nai\b/i, "NAI"], [/kislak/i, "The Kislak Company"],
+  [/harbor stone/i, "Harbor Stone Advisors"], [/^compass\b/i, "Compass"], [/sands investment/i, "Sands Investment Group"],
+  [/lee\s*&\s*associates/i, "Lee & Associates"], [/^century 21\b/i, "Century 21"], [/^ben frederick/i, "Ben Frederick Realty"]
+];
+var FRANCHISE = {"SVN": 1, "Keller Williams": 1, "Colliers": 1, "RE/MAX": 1, "Coldwell Banker": 1, "Berkshire Hathaway HomeServices": 1, "Weichert": 1, "NAI": 1, "Lee & Associates": 1, "Century 21": 1, "Cushman & Wakefield": 1, "Berkadia": 1, "Marcus & Millichap": 0};
+function brokerFirms(v) {
+  if (!v) return [];
+  var out = [], prevBrand = null;
+  String(v).split("|").forEach(function (p) {
+    p = p.trim(); if (!p) return;
+    var f = null;
+    for (var i = 0; i < BROKER_FOLD.length; i++) if (BROKER_FOLD[i][0].test(p)) { f = BROKER_FOLD[i][1]; break; }
+    if (!f) {
+      if (prevBrand && FRANCHISE[prevBrand]) return;   // the brand's office: same firm
+      f = p.replace(/(?:[,\s]+(?:llc|l\.l\.c\.|inc\.?|incorporated|co\.|corp\.?|corporation|ltd\.?|lp|llp|pllc))+$/i, "").trim();
+    } else prevBrand = f;
+    if (f && out.indexOf(f) < 0) out.push(f);
+  });
+  return out;
+}
 function derive(s) {
   s._y = +s.date.slice(0, 4);
   s._sz = sizeOf(s.units || 0);
   s._firm = firmOf(s.lb);
+  s._lf = brokerFirms(s.lb); s._bf = brokerFirms(s.bb);
+  s._brk = !!(s.lb || s.bb);
   /* price per unit is always price / units (CoStar's column disagrees on ~66 rows) */
   s._ppu = s.price && s.units ? Math.round(s.price / s.units) : null;
   s._sk = coKey(s.seller); s._bk = coKey(s.buyer);
@@ -405,6 +440,7 @@ function parseHash() {
   if (ST[p0]) { r.route = "state"; r.st = p0; r.tab = ["overview", "sales", "brokers", "parties"].indexOf(parts[1]) > -1 ? parts[1] : "overview"; return r; }
   if (parts[0] === "sales") { r.route = "sales"; return r; }
   if (parts[0] === "owners") { r.route = "owners"; return r; }
+  if (parts[0] === "brokers") { r.route = "brokers"; return r; }
   if (parts[0] === "mh") { r.route = "mh"; return r; }
   return r;
 }
@@ -422,7 +458,10 @@ function onRoute() {
   var r = parseHash();
   var d = new URLSearchParams(r.qs).get("d");
   V.route = r.route; V.st = r.st; V.tab = r.tab;
-  V.f = r.route === "state" || r.route === "sales" || r.route === "mh" ? fFromQuery(r.st, r.qs) : null;
+  V.brkSel = null;
+  /* close a sale left open on the page being left before the new page writes its URL */
+  if (!(d && D.byId[d]) && V.drawerOpen) closeDrawer(true);
+  V.f = r.route === "state" || r.route === "sales" || r.route === "mh" || r.route === "brokers" ? fFromQuery(r.st, r.qs) : null;
   if (r.route === "mh") V.f.mh = 2;
   if (V.map) { try { V.map.remove(); } catch (e) {} V.map = null; }
   tip(null);
@@ -434,8 +473,9 @@ function onRoute() {
   else if (r.route === "state") renderState(app);
   else if (r.route === "sales") renderAllSales(app);
   else if (r.route === "owners") renderOwners(app);
+  else if (r.route === "brokers") renderBrokersPage(app);
   else if (r.route === "mh") renderMH(app);
-  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "mh" ? "Manufactured housing · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
+  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "brokers" ? "Brokers · " : r.route === "mh" ? "Manufactured housing · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
   if (d && D.byId[d]) openSale(d, null, true); else if (V.drawerOpen) closeDrawer(true);
   window.scrollTo(0, 0);
 }
@@ -539,6 +579,28 @@ function renderAtlas(app) {
   });
   var tch = prv && prv.length ? (all.n - prv.length) / prv.length : null;
   led.appendChild(h("div", {class: "ledger-foot"}, "<span>" + n0(all.n) + " sales · " + money(all.vol) + (tch != null ? " · " + (tch >= 0 ? "+" : "−") + Math.abs(Math.round(tch * 100)) + "% on the prior period" : "") + "</span><span>Through " + fdate(D.asOf) + "</span>"));
+
+  /* brokered vs direct, by market (Mason, 2026-12-01): bar = all sales, dark = with a broker on either side,
+     blue = Greysteel on either side */
+  var bk = h("div", {class: "brk-sum"}); right.appendChild(bk);
+  var bkF = blankFilter(null); if (PERIODS.some(function (x) { return x.k === ap; })) bkF.p = ap; else if (/^\d{4}$/.test(ap)) { bkF.y0 = bkF.y1 = +ap; }
+  if (amh) bkF.mh = 1;
+  bk.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Brokered vs direct</h2><span class="note">Sales with a broker on either side · Greysteel in blue</span><span class="tools"><a class="link" href="' + hrefFor("brokers", null, null, bkF) + '">Brokers</a></span>'));
+  bk.appendChild(h("div", {class: "bkrow hd"}, '<span>Market</span><span></span><span class="r">Brokered</span><span class="r">Of volume</span><span class="r">Greysteel</span>'));
+  var bkLine = function (label, rs, href, k) {
+    var a = agg(rs), b = rs.filter(function (s) { return s._brk; }), ba = agg(b), g = rs.filter(isGs);
+    var bw = a.n ? b.length / a.n * 100 : 0, gw = a.n ? g.length / a.n * 100 : 0;
+    var r = h(href ? "a" : "div", {class: "bkrow" + (href ? "" : " tot"), href: href || null, "data-st": k || null},
+      '<span class="lname">' + esc(label) + '</span><span class="bkbar" title="' + n0(b.length) + " of " + n0(a.n) + ' sales brokered"><i class="g" style="width:' + gw + '%"></i><i class="b" style="width:' + Math.max(0, bw - gw) + '%"></i></span>' +
+      '<span class="r num">' + pct(a.n ? b.length / a.n : null, 0) + '</span><span class="r num">' + pct(a.vol ? ba.vol / a.vol : null, 0) + '</span><span class="r num gsn">' + (g.length ? n0(g.length) + ' <small>' + pct(b.length ? g.length / b.length : null, 0) + "</small>" : '<span class="muted">—</span>') + "</span>");
+    if (k) { r.addEventListener("mouseenter", function () { atlasHot(k); }); r.addEventListener("mouseleave", function () { atlasHot(null); }); }
+    bk.appendChild(r);
+  };
+  STATES.forEach(function (st) {
+    var f = blankFilter(st); if (amh) f.mh = 1;
+    bkLine(st.short, byState.get(st.k) || [], hrefFor("state", st.k, "brokers", f), st.k);
+  });
+  bkLine("All markets", cur, null, null);
 
   var latest = h("div", {class: "latest"}); right.appendChild(latest);
   latest.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Latest recorded</h2><span class="note">Newest sale dates in CoStar</span><span class="tools"><a class="link" href="#/sales">All sales</a></span>'));
@@ -1291,22 +1353,134 @@ function downloadCsv(rows, name) {
   toast(plural(rows.length, "sale") + " downloaded");
 }
 
-/* ---------------------------------------------------------------- brokers tab */
+/* ---------------------------------------------------------------- brokers (market tab and the Brokers page)
+   Mason, 2026-12-01: brokered vs direct, a market-share summary, a firm-by-region heatmap with Greysteel pinned
+   and highlighted, and a firm's deals in a colour-coded list that opens from any firm or heatmap cell.
+   Share = a firm's sales (or volume) / sales with a broker on that side. Co-listed sales count for each firm. */
+function sideFirms(s, side) { return side === "bb" ? s._bf : s._lf; }
+function isGs(s) { return s._lf.indexOf(GS) > -1 || s._bf.indexOf(GS) > -1; }
+function firmTally(rows, side) {
+  var m = new Map();
+  rows.forEach(function (s) { sideFirms(s, side).forEach(function (f) { if (!m.has(f)) m.set(f, []); m.get(f).push(s); }); });
+  return m;
+}
+function shareOf(a, base, met) { return met === "vol" ? (base.vol ? a.vol / base.vol : null) : (base.n ? a.n / base.n : null); }
+function firmColors(names) {
+  var m = {}, i = 0;
+  names.forEach(function (n) { m[n] = n === GS ? GS_C : i < BR_SERIES.length ? BR_SERIES[i++] : "#c5c9cf"; });
+  return m;
+}
 function renderBrokers(body) {
-  var rows = filtered(V.f), all = agg(rows);
+  var st = V.st, side = V.brkSide || "lb", met = V.brkMet || "n";
+  var rows = filtered(V.f), rowsR = filtered(V.f, "r");
+  var sideRows = rows.filter(function (s) { return sideFirms(s, side).length; });
+  var base = agg(sideRows), all = agg(rows);
+  var tally = firmTally(rows, side);
+  var firms = Array.from(tally, function (e) { return {k: e[0], rows: e[1], a: agg(e[1])}; })
+    .sort(function (a, b) { return (met === "vol" ? b.a.vol - a.a.vol : 0) || b.a.n - a.a.n || b.a.vol - a.a.vol; });
+  var rank = {}; firms.forEach(function (f, i) { rank[f.k] = i + 1; });
+  var colors = firmColors(firms.slice(0, 10).map(function (f) { return f.k; }).concat(rank[GS] ? [GS] : []));
+  var colorOf = function (k) { return colors[k] || "#c5c9cf"; };
+  var sideWord = side === "bb" ? "buyer’s" : "listing";
+
+  /* 1. summary */
   var sec = h("section", {class: "sec", style: "margin-top:22px"}); body.appendChild(sec);
-  sec.innerHTML = '<div class="sec-h"><h2>The workbook’s five</h2><span class="note">Listing broker company contains the firm name</span></div><div id="firmTable"></div><div class="legend" id="firmLegend" style="margin-top:18px"></div><div class="chart" id="firmChart"></div>';
-  V.rows = rows; drawFirms();
-  var side = V.brkSide || "lb";
+  var hd = h("div", {class: "sec-h"}, "<h2>Market share</h2><span class=\"note\">" + (side === "bb" ? "Buyer’s side" : "Listing (seller’s) side") +
+    ", share of sales with a " + sideWord + " broker · co-listed sales count for each firm</span><span class=\"tools\"></span>");
+  sec.appendChild(hd);
+  segInto(hd.querySelector(".tools"), [{k: "lb", label: "Listing side"}, {k: "bb", label: "Buyer side"}], function () { return V.brkSide || "lb"; }, function (k) { V.brkSide = k; V.brkSel = null; body.innerHTML = ""; renderBrokers(body); });
+  segInto(hd.querySelector(".tools"), [{k: "n", label: "Sales"}, {k: "vol", label: "Volume"}], function () { return V.brkMet || "n"; }, function (k) { V.brkMet = k; body.innerHTML = ""; renderBrokers(body); });
+  var brk = rows.filter(function (s) { return s._brk; }), bA = agg(brk), gsRows = tally.get(GS) || [], gA = agg(gsRows);
+  var kpi = h("div", {class: "bkpi"});
+  kpi.innerHTML =
+    "<div><span>Brokered</span><b>" + pct(all.n ? bA.n / all.n : null, 0) + "</b><small>" + n0(bA.n) + " of " + n0(all.n) + " sales · " + pct(all.vol ? bA.vol / all.vol : null, 0) + " of volume</small></div>" +
+    "<div><span>Direct, no broker</span><b>" + pct(all.n ? (all.n - bA.n) / all.n : null, 0) + "</b><small>" + n0(all.n - bA.n) + " sales · " + money(all.vol - bA.vol) + "</small></div>" +
+    "<div><span>With a " + sideWord + " broker</span><b>" + n0(base.n) + "</b><small>" + money(base.vol) + " · " + n0(firms.length) + " firms</small></div>" +
+    '<div class="gs"><span>Greysteel</span><b>' + pct(shareOf(gA, base, met)) + "</b><small>" + (gsRows.length ? n0(gA.n) + " sales · " + money(gA.vol) + " · rank #" + rank[GS] : "No " + sideWord + " deals in this view") + "</small></div>";
+  sec.appendChild(kpi);
+  var top = firms.slice(0, 10);
+  if (rank[GS] > 10) top.push(firms[rank[GS] - 1]);
+  var shown = top.reduce(function (m, f) { return m + (met === "vol" ? f.a.vol : f.a.n); }, 0), tot = met === "vol" ? base.vol : base.n;
+  var bar = h("div", {class: "sharebar", role: "img", "aria-label": "Market share of the top firms"});
+  var key = h("div", {class: "sharekey"});
+  top.forEach(function (f) {
+    var v = met === "vol" ? f.a.vol : f.a.n, sh = tot ? v / tot : 0;
+    var seg = h("i", {style: "width:" + (sh * 100) + "%;background:" + colorOf(f.k), class: f.k === GS ? "gs" : ""});
+    seg.addEventListener("mousemove", function (e) { tip("<b>" + esc(f.k) + "</b><br>" + pct(sh) + " · " + plural(f.a.n, "sale") + " · " + money(f.a.vol), e); });
+    seg.addEventListener("mouseleave", function () { tip(null); });
+    seg.addEventListener("click", function () { tip(null); openFirm(f.k, null); });
+    bar.appendChild(seg);
+    var b = h("button", {type: "button", class: f.k === GS ? "gs" : ""}, '<span class="sw" style="background:' + colorOf(f.k) + '"></span>' + esc(f.k) + ' <span class="muted num">' + pct(sh) + "</span>");
+    b.addEventListener("click", function () { openFirm(f.k, null); });
+    key.appendChild(b);
+  });
+  if (tot > shown) { bar.appendChild(h("i", {style: "width:" + ((tot - shown) / tot * 100) + "%;background:var(--sunk)", title: "Every other firm"})); key.appendChild(h("span", {class: "muted"}, '<span class="sw" style="background:var(--sunk);border:1px solid var(--rule-2)"></span>' + n0(firms.length - top.length) + " other firms " + pct((tot - shown) / tot))); }
+  sec.append(bar, key);
+
+  /* 2. heatmap: firms × regions (a market) or × markets (the Brokers page) */
+  var cols = st ? regionsOf(st) : STATES.map(function (s) { return s.k; });
+  if (V.f.regs) cols = cols.filter(function (c) { return V.f.regs.has(c); });
+  var colLabel = function (c) { return st ? c : ST[c].short; };
+  var byCol = groupBy(rowsR, function (s) { return regOf(s, st); });
+  var colBase = {}, colAll = {};
+  cols.forEach(function (c) { var r = byCol.get(c) || []; colAll[c] = r; colBase[c] = agg(r.filter(function (s) { return sideFirms(s, side).length; })); });
+  var hmFirms = firms.slice(0, 15).filter(function (f) { return f.k !== GS; });
+  if (rank[GS]) hmFirms.unshift(firms[rank[GS] - 1]);
+  var cells = hmFirms.map(function (f) {
+    var by = groupBy(f.rows, function (s) { return regOf(s, st); });
+    return cols.map(function (c) { var a = agg(by.get(c) || []); return {a: a, sh: shareOf(a, colBase[c], met)}; }).concat([{a: f.a, sh: shareOf(f.a, base, met), all: true}]);
+  });
+  var mx = d3.max(cells, function (r) { return d3.max(r, function (x) { return x.sh || 0; }); }) || 1;
   var sec2 = h("section", {class: "sec"}); body.appendChild(sec2);
-  var hd = h("div", {class: "sec-h"}, "<h2>Every brokerage</h2><span class=\"note\">" + (side === "lb" ? "Listing (seller’s) side" : "Buyer’s side") + '</span><span class="tools"></span>');
-  sec2.appendChild(hd);
-  segInto(hd.querySelector(".tools"), [{k: "lb", label: "Listing side"}, {k: "bb", label: "Buyer side"}], function () { return V.brkSide || "lb"; }, function (k) { V.brkSide = k; body.innerHTML = ""; renderBrokers(body); });
-  var by = groupBy(rows, function (s) { return s[side] || null; });
-  var data = Array.from(by, function (e) { return {k: e[0], a: agg(e[1]), last: e[1].reduce(function (m, s) { return s.date > m ? s.date : m; }, "")}; }).sort(function (a, b) { return b.a.n - a.a.n || b.a.vol - a.a.vol; });
-  var none = rows.filter(function (s) { return !s[side]; }).length;
-  partyTable(sec2, data, "Brokerage", all, function (k) { V.f.q = k.toLowerCase(); location.hash = hrefFor("state", V.st, "sales", V.f); },
-    n0(none) + " sales (" + pct(rows.length ? none / rows.length : 0, 0) + ") have no " + (side === "lb" ? "listing" : "buyer’s") + " broker recorded.");
+  sec2.appendChild(h("div", {class: "sec-h"}, "<h2>Market share by " + (st ? (st === "DC" ? "ward" : "region") : "market") + "</h2><span class=\"note\">Each cell is the firm’s share of " + (met === "vol" ? "priced volume" : "sales") + " with a " + sideWord + " broker there. Click a cell or a firm for its deals.</span>"));
+  var neutral = d3.interpolateRgb("#f3f2ee", "#3a4654"), blue = d3.interpolateRgb("#e8effb", "#1f5fd6");
+  var t = '<div class="tbl-wrap"><table class="hm"><thead><tr><th class="f"></th>' + cols.map(function (c) { return "<th>" + esc(colLabel(c)) + "</th>"; }).join("") + '<th class="all">All</th></tr></thead><tbody>';
+  t += '<tr class="base"><td class="f">Brokered, any side</td>' + cols.map(function (c) { var r = colAll[c], b = r.filter(function (s) { return s._brk; }).length; return "<td title=\"" + n0(b) + " of " + n0(r.length) + ' sales">' + (r.length ? pct(b / r.length, 0) : "—") + "</td>"; }).join("") + '<td class="all">' + pct(all.n ? bA.n / all.n : null, 0) + "</td></tr>";
+  t += '<tr class="base"><td class="f">Sales with a ' + sideWord + " broker</td>" + cols.map(function (c) { return "<td>" + n0(colBase[c].n) + "</td>"; }).join("") + '<td class="all">' + n0(base.n) + "</td></tr>";
+  hmFirms.forEach(function (f, i) {
+    var gs = f.k === GS, sc = gs ? blue : neutral;
+    t += '<tr class="' + (gs ? "gs" : "") + '"><td class="f" data-f="' + esc(f.k) + '"><span class="rk">' + rank[f.k] + '</span><span class="sw" style="background:' + colorOf(f.k) + '"></span>' + esc(f.k) + "</td>";
+    cells[i].forEach(function (x, j) {
+      var v = x.sh, tt = v ? Math.pow(v / mx, .75) : 0;
+      var col = j < cols.length ? cols[j] : "";
+      t += '<td class="' + (x.all ? "all" : "") + '" data-f="' + esc(f.k) + '" data-c="' + esc(col) + '" style="' + (v ? "background:" + sc(.06 + tt * .94) + ";color:" + (tt > .55 ? "#fff" : "var(--ink)") : "color:var(--ink-4)") + '" title="' +
+        esc(f.k) + (col ? " in " + esc(colLabel(col)) : "") + ": " + plural(x.a.n, "sale") + ", " + money(x.a.vol) + '">' + (v ? pct(v, v < .1 ? 1 : 0) : "·") + "</td>";
+    });
+    t += "</tr>";
+  });
+  t += "</tbody></table></div>";
+  var hm = h("div"); hm.innerHTML = t; sec2.appendChild(hm);
+  hm.querySelectorAll("td[data-f]").forEach(function (td) { td.addEventListener("click", function () { openFirm(td.dataset.f, td.dataset.c || null); }); });
+
+  /* 3. a firm's deals */
+  var panel = h("div", {id: "brkDeals"}); sec2.appendChild(panel);
+  function openFirm(k, col, quiet) {
+    V.brkSel = {k: k, col: col};
+    var list = (tally.get(k) || []).filter(function (s) { return !col || regOf(s, st) === col; }).slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
+    var a = agg(list), b = col ? colBase[col] : base, c = colorOf(k);
+    hm.querySelectorAll("td.on").forEach(function (x) { x.classList.remove("on"); });
+    hm.querySelectorAll("td[data-f]").forEach(function (x) { if (x.dataset.f === k && (x.dataset.c || null) === col && !x.classList.contains("f")) x.classList.add("on"); });
+    var rowsHtml = list.map(function (s) {
+      var other = sideFirms(s, side).filter(function (f) { return f !== k; }), opp = sideFirms(s, side === "lb" ? "bb" : "lb");
+      return '<tr class="click" data-id="' + s.id + '"><td class="dt num">' + fdate(s.date, true) + '</td><td class="addr"><b>' + esc(s.name || s.addr) + "</b><span>" + esc((s.name ? s.addr + ", " : "") + (s.city || "")) + "</span></td>" +
+        "<td>" + (st ? esc(s.region || "") : '<span class="stchip">' + s.st + "</span> " + esc(s.region || "")) + '</td><td class="r num">' + n0(s.units) + '</td><td class="r num">' + (s.price ? money(s.price) : '<span class="dash">—</span>') + '</td><td class="r num">' + (s._ppu ? usd(s._ppu) : '<span class="dash">—</span>') + "</td>" +
+        '<td class="co">' + (other.length ? "with " + esc(other.join(", ")) : "") + (opp.length ? '<span class="muted">' + (other.length ? " · " : "") + (side === "lb" ? "buyer’s: " : "listing: ") + esc(opp.join(", ")) + "</span>" : "") + "</td></tr>";
+    }).join("");
+    panel.innerHTML = '<div class="fpanel" style="--c:' + c + '"><div class="fh"><span class="sw" style="background:' + c + '"></span><h3>' + esc(k) + (col ? ' <span class="muted">in ' + esc(colLabel(col)) + "</span>" : "") + "</h3>" +
+      '<span class="muted">' + plural(a.n, "sale") + " · " + money(a.vol) + " · " + pct(shareOf(a, b, met)) + " share · avg " + usd(a.ppu) + "/unit</span>" +
+      '<button type="button" class="link fx">Close</button></div><div class="fl"><table class="t"><thead><tr><th>Date</th><th>Property</th><th>' + (st ? "Region" : "Market") + '</th><th class="r">Units</th><th class="r">Price</th><th class="r">$/unit</th><th>Other brokers</th></tr></thead><tbody>' +
+      (rowsHtml || '<tr><td colspan="7" class="muted">No deals in this view.</td></tr>') + "</tbody></table></div></div>";
+    panel.querySelector(".fx").onclick = function () { V.brkSel = null; panel.innerHTML = ""; hm.querySelectorAll("td.on").forEach(function (x) { x.classList.remove("on"); }); };
+    panel.querySelectorAll("tr[data-id]").forEach(function (tr) { tr.onclick = function () { openSale(tr.dataset.id, list); }; });
+    if (!quiet) panel.scrollIntoView({behavior: "smooth", block: "nearest"});
+  }
+
+  /* 4. every brokerage */
+  var sec3 = h("section", {class: "sec"}); body.appendChild(sec3);
+  sec3.appendChild(h("div", {class: "sec-h"}, "<h2>Every brokerage</h2><span class=\"note\">" + (side === "lb" ? "Listing side" : "Buyer’s side") + ", firm names folded across CoStar’s spellings. Click a firm for its deals.</span>"));
+  partyTable(sec3, firms.map(function (f) { return {k: f.k, a: f.a, last: f.rows.reduce(function (m, s) { return s.date > m ? s.date : m; }, "")}; }), "Brokerage", base,
+    function (k) { openFirm(k, null); }, n0(all.n - bA.n) + " sales (" + pct(all.n ? (all.n - bA.n) / all.n : 0, 0) + ") had no broker on either side.");
+  if (V.brkSel && tally.has(V.brkSel.k)) openFirm(V.brkSel.k, V.brkSel.col && cols.indexOf(V.brkSel.col) > -1 ? V.brkSel.col : null, true);
 }
 function partyTable(host, data, label, all, onClick, foot, gsBold) {
   var lim = 40, mx = data.length ? data[0].a.n : 0;
@@ -1352,6 +1526,20 @@ function renderAllSales(app) {
   V.bar = bar; V.body = body;
   buildFilterBar(bar, function () { syncUrl(); updateFilterBar(); body.innerHTML = ""; salesTable(body, filtered(V.f), true); });
   syncUrl(); updateFilterBar(); salesTable(body, filtered(V.f), true);
+}
+
+/* ================================================================== BROKERS
+   Every market in one view: brokered vs direct, market share, the firm-by-market heatmap (Mason, 2026-12-01). */
+function renderBrokersPage(app) {
+  V.st = null; V.tab = "brokers";
+  var page = h("div", {class: "page"}); app.appendChild(page);
+  page.appendChild(h("div", {class: "page-head"}, '<div><h1>Brokers</h1><p class="lede">Who sells the region’s apartment buildings: brokered against direct deals, each firm’s share, and where. Greysteel is in blue.</p></div>'));
+  var bar = h("div", {class: "filters"}); page.appendChild(bar);
+  var body = h("div"); page.appendChild(body);
+  V.bar = bar; V.body = body;
+  function refresh() { syncUrl(); updateFilterBar(); body.innerHTML = ""; renderBrokers(body); }
+  buildFilterBar(bar, refresh);
+  refresh();
 }
 
 /* ================================================================== MANUFACTURED HOUSING

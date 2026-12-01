@@ -530,3 +530,72 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .topnav .nav-mh { margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--rule-2); border-radius: 0; }
 .mhtag { display: inline-block; font-size: 11px; font-weight: 600; color: #6a4a12; background: #f5ead2; border-radius: 3px; padding: 1px 6px; margin-left: 8px; }
 .mhtag.sm { margin: 0 6px 0 0; padding: 0 5px; font-size: 10.5px; }
+
+/* --------------------------------------------------------------- brokers (2026-12-01) */
+.brk-sum { margin-top: 32px; }
+.bkrow {
+  display: grid; grid-template-columns: minmax(118px, 1.2fr) 2fr 60px 62px 70px; gap: 12px; align-items: center;
+  padding: 9px 4px; border-bottom: 1px solid var(--rule); color: inherit; text-decoration: none; font-size: 13px;
+}
+a.bkrow:hover { background: var(--surface); }
+.bkrow.hd { font-size: 12px; color: var(--ink-3); padding: 8px 4px; }
+.bkrow.tot { border-bottom: 0; color: var(--ink-2); }
+.bkrow .lname { font-weight: 600; }
+.bkrow .r { text-align: right; white-space: nowrap; }
+.bkrow .gsn { color: var(--blue-ink); }
+.bkrow .gsn small { color: var(--ink-3); font-size: 11.5px; }
+.bkbar { display: flex; height: 10px; background: var(--sunk); border-radius: 2px; overflow: hidden; }
+.bkbar i { display: block; height: 100%; }
+.bkbar .g { background: var(--blue); }
+.bkbar .b { background: var(--ink-3); }
+
+.bkpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; margin-bottom: 18px; }
+.bkpi > div { background: var(--surface); padding: 12px 14px; }
+.bkpi span { font-size: 12px; color: var(--ink-3); }
+.bkpi b { display: block; font: 650 24px/1.2 var(--sans); letter-spacing: -.01em; margin: 2px 0; }
+.bkpi small { color: var(--ink-3); font-size: 12px; }
+.bkpi .gs { box-shadow: inset 3px 0 0 var(--blue); }
+.bkpi .gs b, .bkpi .gs span { color: var(--blue-ink); }
+
+.sharebar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; background: var(--sunk); }
+.sharebar i { display: block; height: 100%; cursor: pointer; box-shadow: inset -1px 0 0 rgba(255, 255, 255, .7); }
+.sharebar i:hover { filter: brightness(1.1); }
+.sharekey { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
+.sharekey button { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.sharekey button:hover { color: var(--ink); text-decoration: underline; }
+.sharekey .gs { color: var(--blue-ink); font-weight: 650; }
+.sharekey .sw, .hm .sw, .fpanel .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+
+.hm { border-collapse: separate; border-spacing: 2px; width: 100%; font-size: 12.5px; }
+.hm th { font-weight: 500; color: var(--ink-3); font-size: 12px; text-align: center; padding: 4px 6px; vertical-align: bottom; line-height: 1.25; }
+.hm th.f { text-align: left; }
+.hm td { text-align: center; padding: 7px 6px; border-radius: 3px; cursor: pointer; min-width: 52px; }
+.hm td:not(.f):hover { box-shadow: inset 0 0 0 2px var(--ink); }
+.hm td.f { text-align: left; white-space: nowrap; padding-right: 14px; color: var(--ink-2); min-width: 0; }
+.hm td.f:hover { color: var(--ink); text-decoration: underline; }
+.hm td.f .rk { display: inline-block; width: 24px; color: var(--ink-4); font-size: 11.5px; }
+.hm td.f .sw { margin-right: 7px; vertical-align: -1px; }
+.hm th.all, .hm td.all { border-left: 2px solid var(--paper); font-weight: 600; }
+.hm tr.base td { cursor: default; color: var(--ink-3); background: none; font-size: 12px; padding: 4px 6px; }
+.hm tr.base td:hover { box-shadow: none; }
+.hm tr.base:nth-child(2) td { border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+.hm tr.gs td.f { color: var(--blue-ink); font-weight: 650; box-shadow: inset 3px 0 0 var(--blue); padding-left: 8px; background: var(--blue-wash); }
+.hm tr.gs td:not(.f) { box-shadow: inset 0 0 0 1px var(--blue-line); }
+.hm td.on, .hm tr.gs td.on { box-shadow: inset 0 0 0 2px var(--ink); }
+
+.fpanel { border: 1px solid var(--rule-2); border-left: 4px solid var(--c); border-radius: var(--r); background: var(--surface); margin: 18px 0 4px; }
+.fpanel .fh { display: flex; align-items: center; gap: 10px 14px; padding: 12px 14px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; font-size: 12.5px; }
+.fpanel h3 { margin: 0; font: 650 16px/1.25 var(--sans); }
+.fpanel h3 .muted { font-weight: 400; }
+.fpanel .fx { margin-left: auto; }
+.fpanel .fl { max-height: 460px; overflow: auto; }
+.fpanel .fl thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.fpanel .fl tbody tr:hover { background: var(--paper); }
+.fpanel td.co .muted { font-size: 12px; }
+@media (max-width: 720px) {
+  .bkrow { grid-template-columns: minmax(80px, 1fr) 1.2fr 52px 56px; }
+  .bkrow > :nth-child(4) { display: none; }
+}
+/* the firm names stay in view while a narrow screen scrolls the heatmap sideways */
+.hm td.f, .hm th.f { position: sticky; left: 0; z-index: 1; background: var(--paper); }
+.hm tr.gs td.f { background: var(--blue-wash); }
