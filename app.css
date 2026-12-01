@@ -650,8 +650,23 @@ a.bkrow:hover { background: var(--surface); }
 }
 
 /* one lead's territories */
-.terr .sec-h select.who { height: 30px; border: 1px solid var(--rule-2); border-radius: var(--r); background: var(--surface); padding: 0 8px; font: inherit; font-size: 12.5px; color: var(--ink-2); max-width: 220px; }
-.terr .sec-h select.who.on { border-color: var(--blue); color: var(--blue-ink); box-shadow: inset 0 0 0 1px var(--blue); }
+.atlas-head.terr-head > div:first-child { flex-basis: 100%; }
+.atlas-head.terr-head { align-items: flex-end; }
+.whoblk { display: grid; gap: 6px; }
+.whoblk select.who {
+  height: 38px; min-width: 260px; padding: 0 34px 0 12px; border-radius: var(--r); cursor: pointer;
+  font: 650 14.5px var(--sans); color: var(--blue-ink); background-color: var(--blue-wash); border: 1.5px solid var(--blue);
+  appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23174ba9' stroke-width='1.8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+}
+.whoblk select.who:hover { background-color: #dce7fa; }
+.whoblk select.who:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.whoblk select.who.on {
+  color: #fff; background-color: var(--blue); border-color: var(--blue);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='1.8'/%3E%3C/svg%3E");
+}
+.whoblk select.who option { color: var(--ink); background: var(--surface); }
 .who-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding: 10px 14px; margin: -4px 0 16px; background: var(--blue-wash); border-radius: var(--r); font-size: 13px; color: var(--ink-2); }
 .who-sum b { font-size: 15px; color: var(--blue-ink); }
 .who-sum .gs { color: var(--blue-ink); font-weight: 600; }

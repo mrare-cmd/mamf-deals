@@ -679,7 +679,13 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   whoSel.innerHTML = '<option value="">Every Greysteel lead</option>' + people.map(function (n) { return '<option value="' + esc(n) + '"' + (n === who ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("") +
     '<option value="-"' + (who === "-" ? " selected" : "") + ">No lead assigned</option>";
   whoSel.onchange = function () { V.terrWho = whoSel.value; V.terrSel = null; setAtlasPeriod(ap); };
-  hd.querySelector(".tools").appendChild(whoSel);
+  /* in the page header, left of the period controls (Mason, 2026-12-01) */
+  var head = page.querySelector(".atlas-head"), pblk = head && head.querySelector(".period");
+  if (pblk) {
+    head.classList.add("terr-head");
+    var wb = h("div", {class: "whoblk"}, '<span class="caps">Greysteel lead</span>');
+    wb.appendChild(whoSel); head.insertBefore(wb, pblk);
+  } else hd.querySelector(".tools").appendChild(whoSel);
   if (who) {
     var sm = {n: 0, b: 0, bvol: 0, g: 0, missed: 0};
     Tf.forEach(function (t) { sm.n += t.n; sm.b += t.b; sm.bvol += t.bvol; sm.g += t.g; sm.missed += t.missed; });
