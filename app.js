@@ -549,7 +549,7 @@ function renderAtlas(app, terr) {
   mhl.querySelector("input").onchange = function (e) { V.amh = e.target.checked; setAtlasPeriod(ap); };
   ctl.append(seg, sel, mhl);
 
-  if (terr) { renderTerritories(page, w, cur, prv, amh, ap, true); return; }
+  if (terr) { V.terrWho = new URLSearchParams(parseHash().qs).get("who") || ""; renderTerritories(page, w, cur, prv, amh, ap, true); return; }
   var grid = h("div", {class: "atlas"}); page.appendChild(grid);
   var left = h("div"); grid.appendChild(left);
   var mapWrap = h("div", {class: "atlas-map"}); left.appendChild(mapWrap);
@@ -668,6 +668,26 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   });
   var TK = {}; T.forEach(function (t) { TK[t.k] = t; });
   var label = function (t) { return t.st === "DC" ? "DC " + t.r : t.r; };
+  /* one person's territories (Mason, 2026-12-01): pick a Greysteel lead; ?who= keeps it in the URL */
+  var namesOf = function (t) { return t.lead ? t.lead.split(",").map(function (x) { return x.trim(); }).filter(Boolean) : []; };
+  var people = []; T.forEach(function (t) { namesOf(t).forEach(function (n) { if (people.indexOf(n) < 0) people.push(n); }); });
+  people.sort(function (a, b) { var la = a.split(" ").slice(-1)[0], lb = b.split(" ").slice(-1)[0]; return la !== lb ? (la < lb ? -1 : 1) : (a < b ? -1 : 1); });
+  var who = V.terrWho && (V.terrWho === "-" || people.indexOf(V.terrWho) > -1) ? V.terrWho : "";
+  var mine = function (t) { return !who || (who === "-" ? !t.lead : namesOf(t).indexOf(who) > -1); };
+  var Tf = T.filter(mine), TfK = Tf.map(function (t) { return t.k; });
+  var whoSel = h("select", {class: "who" + (who ? " on" : ""), "aria-label": "Greysteel lead"});
+  whoSel.innerHTML = '<option value="">Every Greysteel lead</option>' + people.map(function (n) { return '<option value="' + esc(n) + '"' + (n === who ? " selected" : "") + ">" + esc(n) + "</option>"; }).join("") +
+    '<option value="-"' + (who === "-" ? " selected" : "") + ">No lead assigned</option>";
+  whoSel.onchange = function () { V.terrWho = whoSel.value; V.terrSel = null; setAtlasPeriod(ap); };
+  hd.querySelector(".tools").appendChild(whoSel);
+  if (who) {
+    var sm = {n: 0, b: 0, bvol: 0, g: 0, missed: 0};
+    Tf.forEach(function (t) { sm.n += t.n; sm.b += t.b; sm.bvol += t.bvol; sm.g += t.g; sm.missed += t.missed; });
+    var ws = h("div", {class: "who-sum"}, "<b>" + esc(who === "-" ? "No lead assigned" : who) + "</b><span>" + plural(Tf.length, "territory", "territories") + "</span><span>" + n0(sm.n) + " sales, " + n0(sm.b) + " brokered</span><span>" +
+      money(sm.bvol) + ' brokered volume</span><span class="gs">Greysteel ' + pct(sm.b ? sm.g / sm.b : null, 0) + " · " + plural(sm.g, "deal") + '</span><span class="miss">' + money(sm.missed) + ' missed</span><button type="button" class="link">Show every lead</button>');
+    ws.querySelector("button").onclick = function () { V.terrWho = ""; V.terrSel = null; setAtlasPeriod(ap); };
+    sec.appendChild(ws);
+  }
   V.terrMet = V.terrMet || "missed";
   segInto(hd.querySelector(".tools"), [{k: "missed", label: "Missed volume"}, {k: "sh", label: "Greysteel share"}, {k: "b", label: "Brokered sales"}],
     function () { return V.terrMet; }, function (k) { V.terrMet = k; paintMap(); });
@@ -678,7 +698,7 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   var det = h("div", {class: "terr-det"}); grid.appendChild(det);
   var tab = h("div"); sec.appendChild(tab);
 
-  var sel = V.terrSel && TK[V.terrSel] ? V.terrSel : T.slice().sort(function (a, b) { return b.missed - a.missed; })[0].k;
+  var sel = V.terrSel && TK[V.terrSel] && mine(TK[V.terrSel]) ? V.terrSel : (Tf.length ? Tf : T).slice().sort(function (a, b) { return b.missed - a.missed; })[0].k;
 
   /* ---- detail */
   function drawDetail() {
@@ -734,7 +754,7 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   var sortK = V.terrSort || "missed", sortD = V.terrSortD || -1;
   var COLS = [
     {k: "name", label: "Territory", v: function (t) { return t.st + label(t); }, td: function (t) { return '<td><span class="stchip">' + t.st + "</span> " + esc(label(t)) + "</td>"; }},
-    {k: "lead", label: "Greysteel lead", v: function (t) { return t.lead || "~"; }, td: function (t) { return '<td class="lead">' + (t.lead ? esc(t.lead) : '<span class="dash">—</span>') + "</td>"; }},
+    {k: "lead", label: "Greysteel lead", v: function (t) { return t.lead || "~"; }, td: function (t) { return '<td class="lead">' + (t.lead ? namesOf(t).map(function (n) { return n === who ? "<b>" + esc(n) + "</b>" : esc(n); }).join(", ") : '<span class="dash">—</span>') + "</td>"; }},
     {k: "n", label: "Sales", r: 1, v: function (t) { return t.n; }, td: function (t) { return '<td class="r num">' + n0(t.n) + "</td>"; }},
     {k: "b", label: "Brokered", r: 1, v: function (t) { return t.b; }, td: function (t) { return '<td class="r num">' + n0(t.b) + ' <span class="muted small">' + pct(t.n ? t.b / t.n : null, 0) + "</span></td>"; }},
     {k: "bvol", label: "Brokered volume", r: 1, v: function (t) { return t.bvol; }, td: function (t) { return '<td class="r num">' + money(t.bvol) + "</td>"; }},
@@ -745,12 +765,12 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   ];
   function drawTable() {
     var c = COLS.filter(function (x) { return x.k === sortK; })[0];
-    var rows = T.slice().sort(function (a, b) { var x = c.v(a), y = c.v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; });
+    var rows = Tf.slice().sort(function (a, b) { var x = c.v(a), y = c.v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; });
     tab.innerHTML = '<div class="tbl-wrap"><table class="t terr-t"><thead><tr>' + COLS.map(function (x) {
       return '<th class="sort' + (x.r ? " r" : "") + '" data-k="' + x.k + '" title="' + (x.k === "missed" ? "Brokered sales volume Greysteel was not on" : x.k === "sh" ? "Greysteel’s share of brokered sales (either side)" : x.k === "dsh" ? "Greysteel share against the same length of time before" : "") + '">' + x.label + '<span class="ar">' + (x.k === sortK ? (sortD < 0 ? "↓" : "↑") : "") + "</span></th>";
     }).join("") + "</tr></thead><tbody>" + rows.map(function (t) {
       return '<tr class="click' + (t.k === sel ? " on" : "") + '" data-k="' + esc(t.k) + '">' + COLS.map(function (x) { return x.td(t); }).join("") + "</tr>";
-    }).join("") + '</tbody></table></div><div class="t-more">' + plural(T.length, "territory", "territories") + " · click a row for its firms, a column to sort</div>";
+    }).join("") + '</tbody></table></div><div class="t-more">' + plural(Tf.length, "territory", "territories") + (who ? " of " + T.length : "") + " · click a row for its firms, a column to sort</div>";
     tab.querySelectorAll("th[data-k]").forEach(function (th) { th.onclick = function () { var k = th.dataset.k; if (k === sortK) sortD = -sortD; else { sortK = k; sortD = k === "name" || k === "lead" ? 1 : -1; } V.terrSort = sortK; V.terrSortD = sortD; drawTable(); }; });
     tab.querySelectorAll("tr[data-k]").forEach(function (tr) { tr.onclick = function () { select(tr.dataset.k, true); sec.scrollIntoView({behavior: "smooth", block: "start"}); }; });
   }
@@ -770,13 +790,15 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
     var vals = T.map(metricOf).filter(function (v) { return v != null; }), mx = d3.max(vals) || 1;
     var sc = V.terrMet === "sh" ? d3.interpolateRgb("#e8effb", "#1f5fd6") : V.terrMet === "b" ? d3.interpolateRgb("#efede7", "#3a4654") : d3.interpolateRgb("#f6eee2", "#a4502f");
     var col = function (v) { return v == null || !v ? "#f1f0eb" : sc(.12 + .88 * Math.sqrt(v / mx)); };
+    if (who) { vals = Tf.map(metricOf).filter(function (v) { return v != null; }); mx = d3.max(vals) || 1; }
     keyEl.innerHTML = '<span>' + (V.terrMet === "sh" ? "Greysteel share of brokered sales" : V.terrMet === "b" ? "Brokered sales" : "Brokered volume Greysteel was not on") + "</span>" +
       '<i style="background:linear-gradient(90deg,' + col(mx * .02) + "," + col(mx * .25) + "," + col(mx) + ')"></i><span class="num">0 – ' + (V.terrMet === "sh" ? pct(mx, 0) : V.terrMet === "b" ? n0(mx) : money(mx)) + "</span>";
     if (!tmap || !tmap._ready) return;
     var expr = ["match", ["get", "k"]];
-    T.forEach(function (t) { expr.push(t.k, col(metricOf(t))); });
+    T.forEach(function (t) { expr.push(t.k, mine(t) ? col(metricOf(t)) : "#e9e7e1"); });
     expr.push("#f1f0eb");
     tmap.setPaintProperty("terr-fill", "fill-color", expr);
+    tmap.setPaintProperty("terr-fill", "fill-opacity", who && TfK.length ? ["match", ["get", "k"], TfK, .88, .35] : .82);
   }
   paintMap(); drawDetail(); drawTable();
   if (!window.maplibregl) { mapEl.insertAdjacentHTML("beforeend", '<div class="map-empty">The map library did not load.</div>'); return; }
@@ -797,7 +819,11 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
       });
       tmap._bounds = bounds;
       var fc = {type: "FeatureCollection", features: feats}, bb = bboxOf(feats.filter(function (f) { return f.properties.k.slice(0, 2) !== "DC"; }).map(function (f) { return f.geometry.coordinates; }));
-      tmap.fitBounds(bb, {padding: 20, duration: 0});
+      if (who && TfK.length) {   /* zoom to the person's territories */
+        bb = [[180, 90], [-180, -90]];
+        TfK.forEach(function (k) { var b = bounds[k]; if (!b) return; bb[0][0] = Math.min(bb[0][0], b[0][0]); bb[0][1] = Math.min(bb[0][1], b[0][1]); bb[1][0] = Math.max(bb[1][0], b[1][0]); bb[1][1] = Math.max(bb[1][1], b[1][1]); });
+      }
+      tmap.fitBounds(bb, {padding: 24, duration: 0, maxZoom: 11});
       tmap.addSource("terr", {type: "geojson", data: fc, promoteId: "k"});
       tmap.addLayer({id: "terr-fill", type: "fill", source: "terr", paint: {"fill-color": "#f1f0eb", "fill-opacity": .82}});
       tmap.addLayer({id: "terr-line", type: "line", source: "terr", paint: {
@@ -820,7 +846,7 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   });
 }
 function setAtlasPeriod(p) {
-  var q = [p === "12m" ? "" : "p=" + p, V.amh ? "mh=1" : ""].filter(Boolean).join("&");
+  var q = [p === "12m" ? "" : "p=" + p, V.amh ? "mh=1" : "", V.route === "territories" && V.terrWho ? "who=" + encodeURIComponent(V.terrWho) : ""].filter(Boolean).join("&");
   history.replaceState(null, "", (V.route === "territories" ? "#/territories" : "#/") + (q ? "?" + q : ""));
   onRoute();
 }
