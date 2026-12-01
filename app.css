@@ -608,6 +608,7 @@ a.bkrow:hover { background: var(--surface); }
 .hm tr.gs td.f { background: var(--blue-wash); }
 
 /* --------------------------------------------------------------- territories (front page, 2026-12-01) */
+.terr.own { margin-top: 4px; }
 .terr { margin-top: 40px; scroll-margin-top: calc(var(--top) + 12px); }
 .terr-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr); gap: 24px; align-items: start; margin-bottom: 22px; }
 .terr-map { position: relative; }

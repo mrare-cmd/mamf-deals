@@ -441,6 +441,7 @@ function parseHash() {
   if (parts[0] === "sales") { r.route = "sales"; return r; }
   if (parts[0] === "owners") { r.route = "owners"; return r; }
   if (parts[0] === "brokers") { r.route = "brokers"; return r; }
+  if (parts[0] === "territories") { r.route = "territories"; return r; }
   if (parts[0] === "mh") { r.route = "mh"; return r; }
   return r;
 }
@@ -470,12 +471,13 @@ function onRoute() {
   });
   var app = $("app"); app.innerHTML = "";
   if (r.route === "atlas") renderAtlas(app);
+  else if (r.route === "territories") renderAtlas(app, true);
   else if (r.route === "state") renderState(app);
   else if (r.route === "sales") renderAllSales(app);
   else if (r.route === "owners") renderOwners(app);
   else if (r.route === "brokers") renderBrokersPage(app);
   else if (r.route === "mh") renderMH(app);
-  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "brokers" ? "Brokers · " : r.route === "mh" ? "Manufactured housing · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
+  document.title = (r.route === "state" ? ST[r.st].short + " · " : r.route === "owners" ? "Owners · " : r.route === "brokers" ? "Brokers · " : r.route === "territories" ? "Territories · " : r.route === "mh" ? "Manufactured housing · " : r.route === "sales" ? "All sales · " : "") + "MAMF Deals";
   if (d && D.byId[d]) openSale(d, null, true); else if (V.drawerOpen) closeDrawer(true);
   window.scrollTo(0, 0);
 }
@@ -486,7 +488,8 @@ function loadTopo() {
   if (!_topo) _topo = fetch("https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json").then(function (r) { if (!r.ok) throw new Error("map outline " + r.status); return r.json(); });
   return _topo;
 }
-function renderAtlas(app) {
+/* Markets (#/) and Territories (#/territories, its own tab since 2026-12-01) share the period controls */
+function renderAtlas(app, terr) {
   var page = h("div", {class: "page"}); app.appendChild(page);
   var ap = new URLSearchParams(parseHash().qs).get("p") || "12m";
   if (!(PERIODS.some(function (x) { return x.k === ap; }) || ap === "all" || /^\d{4}$/.test(ap) || dateRange(ap))) ap = "12m";
@@ -502,7 +505,7 @@ function renderAtlas(app) {
   var allBy = groupBy(mkt, function (s) { return s.st; });
 
   var head = h("div", {class: "atlas-head"});
-  head.innerHTML = '<div><h1>Markets</h1><p>' + n0(all.n) + " sales · " + money(all.vol) + " priced volume · " + esc(w.label) + ", " + winText(w) +
+  head.innerHTML = '<div><h1>' + (terr ? "Territories" : "Markets") + '</h1><p>' + (terr ? "Where Greysteel is not capturing brokered share, region by region · " : "") + n0(all.n) + " sales · " + money(all.vol) + " priced volume · " + esc(w.label) + ", " + winText(w) +
     " · CoStar, 5+ unit buildings, market sales" + (amh ? ", including manufactured housing" : "") + "</p></div>" + '<div class="period"><span class="caps">Period</span><div class="pctl"></div></div>';
   page.appendChild(head);
   var ctl = head.querySelector(".pctl"); ctl.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap";
@@ -546,6 +549,7 @@ function renderAtlas(app) {
   mhl.querySelector("input").onchange = function (e) { V.amh = e.target.checked; setAtlasPeriod(ap); };
   ctl.append(seg, sel, mhl);
 
+  if (terr) { renderTerritories(page, w, cur, prv, amh, ap, true); return; }
   var grid = h("div", {class: "atlas"}); page.appendChild(grid);
   var left = h("div"); grid.appendChild(left);
   var mapWrap = h("div", {class: "atlas-map"}); left.appendChild(mapWrap);
@@ -621,9 +625,6 @@ function renderAtlas(app) {
 
   loadTopo().then(function (topo) { if (V.route === "atlas") drawAtlas(mapWrap, topo, byState); })
     .catch(function (e) { mapWrap.innerHTML = '<div class="boot"><b>The map outline did not load.</b>' + esc(e.message) + " — the market list still works.</div>"; });
-  renderTerritories(page, w, cur, prv, amh, ap);
-  /* the newest sales sit under the territories, so the MD's view comes first */
-  page.appendChild(latest);
 }
 /* ================================================================== TERRITORIES (front page, 2026-12-01)
    For the senior MD: "a tool to look at different territories and the professionals that are responsible,
@@ -649,9 +650,9 @@ function terrStats(rows) {
 }
 function ptsTxt(d) { var r = Math.round(d * 100); return r === 0 ? '<span class="muted">0 pts</span>' : '<span class="' + (r > 0 ? "up" : "down") + '">' + (r > 0 ? "+" : "−") + Math.abs(r) + " pts</span>"; }
 function leadOf(k) { var c = (D.coverage || {})[k]; return c && c.lead ? c.lead : ""; }
-function renderTerritories(page, w, cur, prv, amh, ap) {
-  var sec = h("section", {class: "terr", id: "territories"}); page.appendChild(sec);
-  var hd = h("div", {class: "sec-h"}, "<h2>Territories</h2><span class=\"note\">Who wins the brokered deals in each region, and the brokered volume Greysteel was not on · " +
+function renderTerritories(page, w, cur, prv, amh, ap, own) {
+  var sec = h("section", {class: "terr" + (own ? " own" : ""), id: "territories"}); page.appendChild(sec);
+  var hd = h("div", {class: "sec-h"}, "<h2>" + (own ? "Every region" : "Territories") + "</h2><span class=\"note\">Who wins the brokered deals in each region, and the brokered volume Greysteel was not on · " +
     esc(w.label + ", " + winText(w)) + '</span><span class="tools"></span>');
   sec.appendChild(hd);
   /* every territory, also the ones with no sale in the period */
@@ -820,7 +821,7 @@ function renderTerritories(page, w, cur, prv, amh, ap) {
 }
 function setAtlasPeriod(p) {
   var q = [p === "12m" ? "" : "p=" + p, V.amh ? "mh=1" : ""].filter(Boolean).join("&");
-  history.replaceState(null, "", "#/" + (q ? "?" + q : ""));
+  history.replaceState(null, "", (V.route === "territories" ? "#/territories" : "#/") + (q ? "?" + q : ""));
   onRoute();
 }
 /* a market page opened from the Markets page starts on every year (Mason, 2026-11-30); only the
