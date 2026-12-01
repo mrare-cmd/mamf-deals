@@ -781,7 +781,7 @@ function renderTerritories(page, w, cur, prv, amh, ap, own) {
   paintMap(); drawDetail(); drawTable();
   if (!window.maplibregl) { mapEl.insertAdjacentHTML("beforeend", '<div class="map-empty">The map library did not load.</div>'); return; }
   var box = h("div", {class: "terr-gl"}); mapEl.insertBefore(box, keyEl);
-  tmap = new maplibregl.Map({container: box, style: STYLE, attributionControl: {compact: true}, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
+  tmap = new maplibregl.Map({container: box, style: STYLE, attributionControl: {compact: true}, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, cooperativeGestures: false,
     center: [-77.6, 39.2], zoom: 5.6, maxZoom: 14, renderWorldCopies: false});
   tmap.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
   tmap.touchZoomRotate.disableRotation();
@@ -1390,7 +1390,7 @@ function initStateMap() {
   var st = V.st, el = $("map");
   if (!window.maplibregl) { el.innerHTML = '<div class="map-empty">The map library did not load.</div>'; return; }
   var S = ST[st];
-  var map = new maplibregl.Map({container: el, style: STYLE, attributionControl: {compact: true}, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
+  var map = new maplibregl.Map({container: el, style: STYLE, attributionControl: {compact: true}, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, cooperativeGestures: false,
     bounds: st === "DC" ? [[-77.12, 38.79], [-76.9, 39.0]] : null, fitBoundsOptions: {padding: 24}, center: [-77.5, 39], zoom: 6, maxZoom: 17.5, renderWorldCopies: false});
   map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
   map.touchZoomRotate.disableRotation();
@@ -1878,7 +1878,7 @@ function openSale(id, list, quiet) {
   $("copyLink").onclick = function () { syncUrl(); navigator.clipboard.writeText(location.href).then(function () { toast("Link copied"); }); };
   if (s.geo && window.maplibregl) {
     if (V.mini) { try { V.mini.remove(); } catch (e) {} }
-    V.mini = new maplibregl.Map({container: "mini", style: STYLE, center: [s.geo[1], s.geo[0]], zoom: 15.2, interactive: true, cooperativeGestures: true, attributionControl: {compact: true}, fadeDuration: 0});
+    V.mini = new maplibregl.Map({container: "mini", style: STYLE, center: [s.geo[1], s.geo[0]], zoom: 15.2, interactive: true, cooperativeGestures: false, attributionControl: {compact: true}, fadeDuration: 0});
     var el = h("div"); el.style.cssText = "width:14px;height:14px;border-radius:50%;background:#1f5fd6;border:2.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)";
     new maplibregl.Marker({element: el}).setLngLat([s.geo[1], s.geo[0]]).addTo(V.mini);
   }
