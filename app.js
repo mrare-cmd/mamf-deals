@@ -580,19 +580,24 @@ function renderAtlas(app) {
   var tch = prv && prv.length ? (all.n - prv.length) / prv.length : null;
   led.appendChild(h("div", {class: "ledger-foot"}, "<span>" + n0(all.n) + " sales · " + money(all.vol) + (tch != null ? " · " + (tch >= 0 ? "+" : "−") + Math.abs(Math.round(tch * 100)) + "% on the prior period" : "") + "</span><span>Through " + fdate(D.asOf) + "</span>"));
 
-  /* brokered vs direct, by market (Mason, 2026-12-01): bar = all sales, dark = with a broker on either side,
-     blue = Greysteel on either side */
+  /* brokered vs direct, by market (Mason, 2026-12-01; v2 the same day: he found v1's unlabeled bar and its
+     "Of volume" column confusing, so every number now says what it counts and the bar has a key).
+     A sale is brokered when CoStar lists a broker on either side; Greysteel = Greysteel on either side. */
   var bk = h("div", {class: "brk-sum"}); right.appendChild(bk);
   var bkF = blankFilter(null); if (PERIODS.some(function (x) { return x.k === ap; })) bkF.p = ap; else if (/^\d{4}$/.test(ap)) { bkF.y0 = bkF.y1 = +ap; }
   if (amh) bkF.mh = 1;
-  bk.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Brokered vs direct</h2><span class="note">Sales with a broker on either side · Greysteel in blue</span><span class="tools"><a class="link" href="' + hrefFor("brokers", null, null, bkF) + '">Brokers</a></span>'));
-  bk.appendChild(h("div", {class: "bkrow hd"}, '<span>Market</span><span></span><span class="r">Brokered</span><span class="r">Of volume</span><span class="r">Greysteel</span>'));
+  bk.appendChild(h("div", {class: "sec-h", style: "margin-bottom:0"}, '<h2>Brokered vs direct</h2><span class="note">' + esc(w.label + ", " + winText(w)) + '</span><span class="tools"><a class="link" href="' + hrefFor("brokers", null, null, bkF) + '">Broker market share</a></span>'));
+  bk.appendChild(h("div", {class: "bkkey"}, '<span><i class="g"></i>Greysteel</span><span><i class="b"></i>Other brokers</span><span><i class="d"></i>Direct, no broker</span>'));
+  bk.appendChild(h("div", {class: "bkrow hd"}, '<span>Market</span><span>Every sale</span><span class="r">Brokered</span><span class="r">Greysteel</span>'));
   var bkLine = function (label, rs, href, k) {
-    var a = agg(rs), b = rs.filter(function (s) { return s._brk; }), ba = agg(b), g = rs.filter(isGs);
-    var bw = a.n ? b.length / a.n * 100 : 0, gw = a.n ? g.length / a.n * 100 : 0;
+    var n = rs.length, b = rs.filter(function (s) { return s._brk; }).length, g = rs.filter(isGs).length;
     var r = h(href ? "a" : "div", {class: "bkrow" + (href ? "" : " tot"), href: href || null, "data-st": k || null},
-      '<span class="lname">' + esc(label) + '</span><span class="bkbar" title="' + n0(b.length) + " of " + n0(a.n) + ' sales brokered"><i class="g" style="width:' + gw + '%"></i><i class="b" style="width:' + Math.max(0, bw - gw) + '%"></i></span>' +
-      '<span class="r num">' + pct(a.n ? b.length / a.n : null, 0) + '</span><span class="r num">' + pct(a.vol ? ba.vol / a.vol : null, 0) + '</span><span class="r num gsn">' + (g.length ? n0(g.length) + ' <small>' + pct(b.length ? g.length / b.length : null, 0) + "</small>" : '<span class="muted">—</span>') + "</span>");
+      '<span class="lname">' + esc(label) + '</span><span class="bkbar">' +
+      '<i class="g" style="width:' + (n ? g / n * 100 : 0) + '%" title="Greysteel: ' + plural(g, "sale") + '"></i>' +
+      '<i class="b" style="width:' + (n ? (b - g) / n * 100 : 0) + '%" title="Other brokers: ' + plural(b - g, "sale") + '"></i>' +
+      '<i class="d" style="width:' + (n ? (n - b) / n * 100 : 0) + '%" title="Direct, no broker: ' + plural(n - b, "sale") + '"></i></span>' +
+      '<span class="r"><b class="num">' + pct(n ? b / n : null, 0) + '</b><small>' + n0(b) + " of " + plural(n, "sale") + "</small></span>" +
+      '<span class="r gsn">' + (g ? '<b class="num">' + plural(g, "deal") + "</b><small>" + pct(b ? g / b : null, b && g / b < .01 ? 1 : 0) + " of brokered</small>" : '<span class="muted">None</span>') + "</span>");
     if (k) { r.addEventListener("mouseenter", function () { atlasHot(k); }); r.addEventListener("mouseleave", function () { atlasHot(null); }); }
     bk.appendChild(r);
   };

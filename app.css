@@ -534,7 +534,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* --------------------------------------------------------------- brokers (2026-12-01) */
 .brk-sum { margin-top: 32px; }
 .bkrow {
-  display: grid; grid-template-columns: minmax(118px, 1.2fr) 2fr 60px 62px 70px; gap: 12px; align-items: center;
+  display: grid; grid-template-columns: minmax(118px, 1.1fr) 1.6fr 96px 108px; gap: 12px; align-items: center;
   padding: 9px 4px; border-bottom: 1px solid var(--rule); color: inherit; text-decoration: none; font-size: 13px;
 }
 a.bkrow:hover { background: var(--surface); }
@@ -543,11 +543,18 @@ a.bkrow:hover { background: var(--surface); }
 .bkrow .lname { font-weight: 600; }
 .bkrow .r { text-align: right; white-space: nowrap; }
 .bkrow .gsn { color: var(--blue-ink); }
-.bkrow .gsn small { color: var(--ink-3); font-size: 11.5px; }
+.bkrow .r b { display: block; font-weight: 600; font-size: 13.5px; }
+.bkrow .r small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.bkrow .gsn b { color: var(--blue-ink); }
 .bkbar { display: flex; height: 10px; background: var(--sunk); border-radius: 2px; overflow: hidden; }
 .bkbar i { display: block; height: 100%; }
 .bkbar .g { background: var(--blue); }
 .bkbar .b { background: var(--ink-3); }
+.bkbar .d { background: transparent; }
+.bkkey { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); padding: 8px 4px 2px; }
+.bkkey span { display: inline-flex; align-items: center; gap: 6px; }
+.bkkey i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.bkkey .g { background: var(--blue); } .bkkey .b { background: var(--ink-3); } .bkkey .d { background: var(--sunk); box-shadow: inset 0 0 0 1px var(--rule-2); }
 
 .bkpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; margin-bottom: 18px; }
 .bkpi > div { background: var(--surface); padding: 12px 14px; }
@@ -593,8 +600,7 @@ a.bkrow:hover { background: var(--surface); }
 .fpanel .fl tbody tr:hover { background: var(--paper); }
 .fpanel td.co .muted { font-size: 12px; }
 @media (max-width: 720px) {
-  .bkrow { grid-template-columns: minmax(80px, 1fr) 1.2fr 52px 56px; }
-  .bkrow > :nth-child(4) { display: none; }
+  .bkrow { grid-template-columns: minmax(84px, 1fr) 1fr 80px 92px; gap: 8px; }
 }
 /* the firm names stay in view while a narrow screen scrolls the heatmap sideways */
 .hm td.f, .hm th.f { position: sticky; left: 0; z-index: 1; background: var(--paper); }
