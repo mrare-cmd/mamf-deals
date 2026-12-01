@@ -1,5 +1,5 @@
 {
- "_note": "County -> region, from the MAMF Deals workbook lookup tables (VA Pivot Region Search, PA Pivot Submarket Search, MD Region column, WV named counties). Counties the workbook table lacked were added by geography on 2026-11-27 (see added). Used by tools/build.py and the page importer. \"changed\" lists two workbook entries corrected for geography. \"fips\" pins map polygons whose names are ambiguous (independent cities vs counties). DE (added 2026-11-30): its three counties are the regions.",
+ "_note": "County -> region, from the MAMF Deals workbook lookup tables (VA Pivot Region Search, PA Pivot Submarket Search, MD Region column, WV named counties). Counties the workbook table lacked were added by geography on 2026-11-27 (see added). Used by tools/build.py and the page importer. \"changed\" lists two workbook entries corrected for geography. \"fips\" pins map polygons whose names are ambiguous (independent cities vs counties). DE (added 2026-11-30): its three counties are the regions. 2026-12-01: every remaining VA and PA county placed by geography (the territory map showed Accomack etc. falling to the fallback).",
  "DC": {
   "order": [
    "Ward 1",
@@ -167,7 +167,31 @@
    "Scott": "Western & Southern VA",
    "Brunswick": "Western & Southern VA",
    "Sussex": "Western & Southern VA",
-   "Lee": "Western & Southern VA"
+   "Lee": "Western & Southern VA",
+   "Rappahannock": "Northern VA",
+   "Madison": "Northern VA",
+   "King William": "Eastern VA",
+   "King And Queen": "Eastern VA",
+   "King and Queen": "Eastern VA",
+   "Middlesex": "Eastern VA",
+   "Accomack": "Eastern VA",
+   "New Kent": "Richmond MSA",
+   "Charles City": "Richmond MSA",
+   "Cumberland": "Western & Southern VA",
+   "Appomattox": "Western & Southern VA",
+   "Norton City": "Western & Southern VA",
+   "Highland": "Western & Southern VA",
+   "Wise": "Western & Southern VA",
+   "Bland": "Western & Southern VA",
+   "Dickenson": "Western & Southern VA",
+   "Floyd": "Western & Southern VA",
+   "Bath": "Western & Southern VA",
+   "Greensville": "Western & Southern VA",
+   "Rockbridge": "Western & Southern VA",
+   "Grayson": "Western & Southern VA",
+   "Patrick": "Western & Southern VA",
+   "Nelson": "Western & Southern VA",
+   "Covington City": "Western & Southern VA"
   },
   "fallback": "Western & Southern VA"
  },
@@ -263,7 +287,11 @@
    "Huntingdon": "Central",
    "Juniata": "Central",
    "Pike": "Northeastern",
-   "Potter": "Northeastern"
+   "Potter": "Northeastern",
+   "Cameron": "Central",
+   "Elk": "Central",
+   "Forest": "Central",
+   "Fulton": "Central"
   },
   "fallback": "Central"
  },
@@ -298,7 +326,31 @@
    "Scott",
    "Brunswick",
    "Sussex",
-   "Lee"
+   "Lee",
+   "Rappahannock",
+   "Madison",
+   "King William",
+   "King And Queen",
+   "King and Queen",
+   "Middlesex",
+   "Accomack",
+   "New Kent",
+   "Charles City",
+   "Cumberland",
+   "Appomattox",
+   "Norton City",
+   "Highland",
+   "Wise",
+   "Bland",
+   "Dickenson",
+   "Floyd",
+   "Bath",
+   "Greensville",
+   "Rockbridge",
+   "Grayson",
+   "Patrick",
+   "Nelson",
+   "Covington City"
   ],
   "PA": [
    "Perry",
@@ -309,7 +361,11 @@
    "Huntingdon",
    "Juniata",
    "Pike",
-   "Potter"
+   "Potter",
+   "Cameron",
+   "Elk",
+   "Forest",
+   "Fulton"
   ],
   "MD": [
    "Queen Annes"

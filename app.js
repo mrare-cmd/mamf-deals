@@ -621,6 +621,202 @@ function renderAtlas(app) {
 
   loadTopo().then(function (topo) { if (V.route === "atlas") drawAtlas(mapWrap, topo, byState); })
     .catch(function (e) { mapWrap.innerHTML = '<div class="boot"><b>The map outline did not load.</b>' + esc(e.message) + " — the market list still works.</div>"; });
+  renderTerritories(page, w, cur, prv, amh, ap);
+  /* the newest sales sit under the territories, so the MD's view comes first */
+  page.appendChild(latest);
+}
+/* ================================================================== TERRITORIES (front page, 2026-12-01)
+   For the senior MD: "a tool to look at different territories and the professionals that are responsible,
+   seeing if there is additional market share that we are not capturing." A territory is a region (DC: a ward).
+   Brokered = a broker on either side; a firm's share = brokered sales it was on (either side) / brokered sales.
+   Missed volume = brokered sales volume Greysteel was not on. Greysteel lead = coverage.json, edited here. */
+/* plain lng/lat min-max: d3.geoBounds reads the DC ward polygons (wound the other way) as the whole globe */
+function bboxOf(f) {
+  var b = [[180, 90], [-180, -90]];
+  (function walk(c) { if (typeof c[0] === "number") { if (c[0] < b[0][0]) b[0][0] = c[0]; if (c[0] > b[1][0]) b[1][0] = c[0]; if (c[1] < b[0][1]) b[0][1] = c[1]; if (c[1] > b[1][1]) b[1][1] = c[1]; } else c.forEach(walk); })(f.geometry ? f.geometry.coordinates : f);
+  return b;
+}
+function terrKey(s) { return s.st + "|" + (s.region || ""); }
+function terrStats(rows) {
+  var b = rows.filter(function (s) { return s._brk; }), g = b.filter(isGs);
+  var bA = agg(b), gA = agg(g);
+  var fm = new Map();
+  b.forEach(function (s) { s._lf.concat(s._bf).filter(function (f, i, a) { return a.indexOf(f) === i; }).forEach(function (f) { if (!fm.has(f)) fm.set(f, []); fm.get(f).push(s); }); });
+  var firms = Array.from(fm, function (e) { return {k: e[0], n: e[1].length, vol: agg(e[1]).vol}; }).sort(function (a, c) { return c.n - a.n || c.vol - a.vol; });
+  var comp = firms.filter(function (f) { return f.k !== GS; })[0] || null;
+  return {n: rows.length, b: b.length, bvol: bA.vol, g: g.length, gvol: gA.vol, sh: b.length ? g.length / b.length : null,
+          missed: bA.vol - gA.vol, firms: firms, comp: comp};
+}
+function ptsTxt(d) { var r = Math.round(d * 100); return r === 0 ? '<span class="muted">0 pts</span>' : '<span class="' + (r > 0 ? "up" : "down") + '">' + (r > 0 ? "+" : "−") + Math.abs(r) + " pts</span>"; }
+function leadOf(k) { var c = (D.coverage || {})[k]; return c && c.lead ? c.lead : ""; }
+function renderTerritories(page, w, cur, prv, amh, ap) {
+  var sec = h("section", {class: "terr", id: "territories"}); page.appendChild(sec);
+  var hd = h("div", {class: "sec-h"}, "<h2>Territories</h2><span class=\"note\">Who wins the brokered deals in each region, and the brokered volume Greysteel was not on · " +
+    esc(w.label + ", " + winText(w)) + '</span><span class="tools"></span>');
+  sec.appendChild(hd);
+  /* every territory, also the ones with no sale in the period */
+  var keys = [];
+  STATES.forEach(function (st) { regionsOf(st.k).forEach(function (r) { keys.push(st.k + "|" + r); }); });
+  var byT = groupBy(cur, terrKey), byP = prv ? groupBy(prv, terrKey) : null;
+  var T = keys.map(function (k) {
+    var p = k.split("|"), s = terrStats(byT.get(k) || []);
+    s.k = k; s.st = p[0]; s.r = p[1]; s.lead = leadOf(k);
+    var ps = byP ? terrStats(byP.get(k) || []) : null;
+    s.dsh = ps && ps.b >= 3 && s.b >= 3 ? s.sh - ps.sh : null;
+    return s;
+  });
+  var TK = {}; T.forEach(function (t) { TK[t.k] = t; });
+  var label = function (t) { return t.st === "DC" ? "DC " + t.r : t.r; };
+  V.terrMet = V.terrMet || "missed";
+  segInto(hd.querySelector(".tools"), [{k: "missed", label: "Missed volume"}, {k: "sh", label: "Greysteel share"}, {k: "b", label: "Brokered sales"}],
+    function () { return V.terrMet; }, function (k) { V.terrMet = k; paintMap(); });
+
+  var grid = h("div", {class: "terr-grid"}); sec.appendChild(grid);
+  var mapEl = h("div", {class: "terr-map"}); grid.appendChild(mapEl);
+  var keyEl = h("div", {class: "terr-key"}); mapEl.appendChild(keyEl);
+  var det = h("div", {class: "terr-det"}); grid.appendChild(det);
+  var tab = h("div"); sec.appendChild(tab);
+
+  var sel = V.terrSel && TK[V.terrSel] ? V.terrSel : T.slice().sort(function (a, b) { return b.missed - a.missed; })[0].k;
+
+  /* ---- detail */
+  function drawDetail() {
+    var t = TK[sel], st = ST[t.st];
+    var f = blankFilter(t.st); f.regs = new Set([t.r]); if (amh) f.mh = 1;
+    if (PERIODS.some(function (x) { return x.k === ap; })) f.p = ap; else if (/^\d{4}$/.test(ap)) { f.y0 = f.y1 = +ap; }
+    var top = t.firms.slice(0, 8), gs = t.firms.filter(function (x) { return x.k === GS; })[0];
+    if (gs && top.indexOf(gs) < 0) top.push(gs);
+    var mx = top.length ? top[0].n : 1;
+    det.innerHTML = '<div class="td-h"><span class="stchip">' + t.st + "</span><h3>" + esc(label(t)) + '</h3><span class="muted">' + esc(st.short) + "</span></div>" +
+      '<div class="td-lead"><span class="muted">Greysteel lead</span> <b id="tdLead">' + (t.lead ? esc(t.lead) : '<span class="muted">Not assigned</span>') + '</b> <button type="button" class="link" id="tdEdit">' + (t.lead ? "Change" : "Assign") + "</button></div>" +
+      '<div class="td-kpi">' +
+      "<div><b>" + n0(t.n) + "</b><span>sales</span></div>" +
+      "<div><b>" + pct(t.n ? t.b / t.n : null, 0) + "</b><span>brokered (" + n0(t.b) + ")</span></div>" +
+      "<div><b>" + money(t.bvol) + "</b><span>brokered volume</span></div>" +
+      '<div class="gs"><b>' + pct(t.sh, 0) + "</b><span>Greysteel share · " + plural(t.g, "deal") + (t.dsh != null ? " · " + ptsTxt(t.dsh) : "") + "</span></div>" +
+      '<div class="miss"><b>' + money(t.missed) + "</b><span>brokered volume Greysteel was not on</span></div></div>" +
+      '<div class="td-firms"><div class="muted small">Firms on its brokered sales, either side</div>' +
+      (top.length ? top.map(function (x) {
+        return '<div class="tf' + (x.k === GS ? " gs" : "") + '"><span class="nm">' + esc(x.k) + '</span><span class="bar"><i style="width:' + (x.n / mx * 100) + '%"></i></span><span class="num">' + pct(t.b ? x.n / t.b : null, 0) + '</span><span class="muted num">' + n0(x.n) + "</span></div>";
+      }).join("") : '<p class="muted">No brokered sales in this period.</p>') +
+      (t.b && t.b < 5 ? '<p class="muted small">Few brokered sales here, so the shares move a lot with one deal.</p>' : "") + "</div>" +
+      '<div class="td-go"><a class="link" href="' + hrefFor("state", t.st, "brokers", f) + '">Every firm and deal here</a><a class="link" href="' + hrefFor("state", t.st, "sales", f) + '">Sales list</a></div>';
+    $("tdEdit").onclick = function () { editLead(t); };
+  }
+  function editLead(t) {
+    var host = det.querySelector(".td-lead");
+    host.innerHTML = '<span class="muted">Greysteel lead</span> <input type="text" id="tdIn" maxlength="120" placeholder="Name(s)" value="' + esc(t.lead) + '"> <button type="button" class="btn sm" id="tdSave">Save</button> <button type="button" class="link" id="tdCancel">Cancel</button>';
+    var inp = $("tdIn"); inp.focus(); inp.select();
+    $("tdCancel").onclick = drawDetail;
+    var save = async function () {
+      var v = inp.value.trim().replace(/\s+/g, " ");
+      if (v === t.lead) { drawDetail(); return; }
+      $("tdSave").disabled = true; $("tdSave").textContent = "Saving…";
+      var next = Object.assign({}, D.coverage || {});
+      if (v) next[t.k] = {lead: v, by: D.me ? D.me.email : "", at: new Date().toISOString().slice(0, 10)}; else delete next[t.k];
+      var doc = {_note: "Which Greysteel broker covers each territory (key: state|region). Edited on the MAMF Deals front page.", coverage: next};
+      try {
+        var res = await api("/" + ROUTE_BASE + "/commit", {method: "POST", body: JSON.stringify({message: "Territory lead: " + t.k + " = " + (v || "(none)"), event: "mamfdeals:coverage",
+          files: [{path: "coverage.json", content: b64utf8(JSON.stringify(doc, null, 1) + "\n"), base: D.files["coverage.json"] || null}]})});
+        D.files["coverage.json"] = res.files["coverage.json"]; D.coverage = next;
+        t.lead = v; drawDetail(); drawTable(); toast(v ? label(t) + ": " + v : label(t) + ": lead cleared");
+      } catch (e) {
+        toast(e.status === 409 ? "Someone else changed a lead just now. Reload and try again." : (e.message || String(e)));
+        $("tdSave").disabled = false; $("tdSave").textContent = "Save";
+      }
+    };
+    $("tdSave").onclick = save;
+    inp.onkeydown = function (e) { if (e.key === "Enter") save(); if (e.key === "Escape") drawDetail(); };
+  }
+
+  /* ---- table */
+  var sortK = V.terrSort || "missed", sortD = V.terrSortD || -1;
+  var COLS = [
+    {k: "name", label: "Territory", v: function (t) { return t.st + label(t); }, td: function (t) { return '<td><span class="stchip">' + t.st + "</span> " + esc(label(t)) + "</td>"; }},
+    {k: "lead", label: "Greysteel lead", v: function (t) { return t.lead || "~"; }, td: function (t) { return '<td class="lead">' + (t.lead ? esc(t.lead) : '<span class="dash">—</span>') + "</td>"; }},
+    {k: "n", label: "Sales", r: 1, v: function (t) { return t.n; }, td: function (t) { return '<td class="r num">' + n0(t.n) + "</td>"; }},
+    {k: "b", label: "Brokered", r: 1, v: function (t) { return t.b; }, td: function (t) { return '<td class="r num">' + n0(t.b) + ' <span class="muted small">' + pct(t.n ? t.b / t.n : null, 0) + "</span></td>"; }},
+    {k: "bvol", label: "Brokered volume", r: 1, v: function (t) { return t.bvol; }, td: function (t) { return '<td class="r num">' + money(t.bvol) + "</td>"; }},
+    {k: "sh", label: "Greysteel", r: 1, v: function (t) { return t.sh == null ? -1 : t.sh; }, td: function (t) { return '<td class="r num gsc">' + (t.g ? pct(t.sh, 0) + ' <span class="muted small">' + plural(t.g, "deal") + "</span>" : '<span class="dash">—</span>') + "</td>"; }},
+    {k: "dsh", label: "Change", r: 1, v: function (t) { return t.dsh == null ? -9 : t.dsh; }, td: function (t) { return '<td class="r num">' + (t.dsh == null ? '<span class="dash">—</span>' : ptsTxt(t.dsh)) + "</td>"; }},
+    {k: "comp", label: "Top competitor", v: function (t) { return t.comp ? t.comp.n : -1; }, td: function (t) { return '<td class="co">' + (t.comp ? esc(t.comp.k) + ' <span class="muted small">' + pct(t.b ? t.comp.n / t.b : null, 0) + "</span>" : '<span class="dash">—</span>') + "</td>"; }},
+    {k: "missed", label: "Missed volume", r: 1, v: function (t) { return t.missed; }, td: function (t) { return '<td class="r num miss">' + money(t.missed) + "</td>"; }}
+  ];
+  function drawTable() {
+    var c = COLS.filter(function (x) { return x.k === sortK; })[0];
+    var rows = T.slice().sort(function (a, b) { var x = c.v(a), y = c.v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; });
+    tab.innerHTML = '<div class="tbl-wrap"><table class="t terr-t"><thead><tr>' + COLS.map(function (x) {
+      return '<th class="sort' + (x.r ? " r" : "") + '" data-k="' + x.k + '" title="' + (x.k === "missed" ? "Brokered sales volume Greysteel was not on" : x.k === "sh" ? "Greysteel’s share of brokered sales (either side)" : x.k === "dsh" ? "Greysteel share against the same length of time before" : "") + '">' + x.label + '<span class="ar">' + (x.k === sortK ? (sortD < 0 ? "↓" : "↑") : "") + "</span></th>";
+    }).join("") + "</tr></thead><tbody>" + rows.map(function (t) {
+      return '<tr class="click' + (t.k === sel ? " on" : "") + '" data-k="' + esc(t.k) + '">' + COLS.map(function (x) { return x.td(t); }).join("") + "</tr>";
+    }).join("") + '</tbody></table></div><div class="t-more">' + plural(T.length, "territory", "territories") + " · click a row for its firms, a column to sort</div>";
+    tab.querySelectorAll("th[data-k]").forEach(function (th) { th.onclick = function () { var k = th.dataset.k; if (k === sortK) sortD = -sortD; else { sortK = k; sortD = k === "name" || k === "lead" ? 1 : -1; } V.terrSort = sortK; V.terrSortD = sortD; drawTable(); }; });
+    tab.querySelectorAll("tr[data-k]").forEach(function (tr) { tr.onclick = function () { select(tr.dataset.k, true); sec.scrollIntoView({behavior: "smooth", block: "start"}); }; });
+  }
+  function select(k, fly) {
+    sel = k; V.terrSel = k; drawDetail(); drawTable();
+    if (tmap && tmap._ready) {
+      if (tmap._sel) tmap.setFeatureState({source: "terr", id: tmap._sel}, {sel: false});
+      tmap._sel = k; tmap.setFeatureState({source: "terr", id: k}, {sel: true});
+      if (fly && tmap._bounds[k]) tmap.fitBounds(tmap._bounds[k], {padding: 60, maxZoom: TK[k].st === "DC" ? 12.5 : 8.5, duration: 600});
+    }
+  }
+
+  /* ---- map */
+  var tmap = null;
+  function metricOf(t) { return V.terrMet === "sh" ? (t.b ? t.sh : null) : V.terrMet === "b" ? t.b : t.missed; }
+  function paintMap() {
+    var vals = T.map(metricOf).filter(function (v) { return v != null; }), mx = d3.max(vals) || 1;
+    var sc = V.terrMet === "sh" ? d3.interpolateRgb("#e8effb", "#1f5fd6") : V.terrMet === "b" ? d3.interpolateRgb("#efede7", "#3a4654") : d3.interpolateRgb("#f6eee2", "#a4502f");
+    var col = function (v) { return v == null || !v ? "#f1f0eb" : sc(.12 + .88 * Math.sqrt(v / mx)); };
+    keyEl.innerHTML = '<span>' + (V.terrMet === "sh" ? "Greysteel share of brokered sales" : V.terrMet === "b" ? "Brokered sales" : "Brokered volume Greysteel was not on") + "</span>" +
+      '<i style="background:linear-gradient(90deg,' + col(mx * .02) + "," + col(mx * .25) + "," + col(mx) + ')"></i><span class="num">0 – ' + (V.terrMet === "sh" ? pct(mx, 0) : V.terrMet === "b" ? n0(mx) : money(mx)) + "</span>";
+    if (!tmap || !tmap._ready) return;
+    var expr = ["match", ["get", "k"]];
+    T.forEach(function (t) { expr.push(t.k, col(metricOf(t))); });
+    expr.push("#f1f0eb");
+    tmap.setPaintProperty("terr-fill", "fill-color", expr);
+  }
+  paintMap(); drawDetail(); drawTable();
+  if (!window.maplibregl) { mapEl.insertAdjacentHTML("beforeend", '<div class="map-empty">The map library did not load.</div>'); return; }
+  var box = h("div", {class: "terr-gl"}); mapEl.insertBefore(box, keyEl);
+  tmap = new maplibregl.Map({container: box, style: STYLE, attributionControl: {compact: true}, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
+    center: [-77.6, 39.2], zoom: 5.6, maxZoom: 14, renderWorldCopies: false});
+  tmap.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+  tmap.touchZoomRotate.disableRotation();
+  V.map = tmap;
+  tmap.on("load", function () {
+    loadTopo().then(function (topo) {
+      if (V.map !== tmap) return;
+      var feats = [], bounds = {};
+      STATES.forEach(function (st) {
+        regionPolygons(st.k, topo).features.forEach(function (f) {
+          var k = st.k + "|" + f.properties.r; f.properties = {k: k}; feats.push(f); bounds[k] = bboxOf(f);
+        });
+      });
+      tmap._bounds = bounds;
+      var fc = {type: "FeatureCollection", features: feats}, bb = bboxOf(feats.filter(function (f) { return f.properties.k.slice(0, 2) !== "DC"; }).map(function (f) { return f.geometry.coordinates; }));
+      tmap.fitBounds(bb, {padding: 20, duration: 0});
+      tmap.addSource("terr", {type: "geojson", data: fc, promoteId: "k"});
+      tmap.addLayer({id: "terr-fill", type: "fill", source: "terr", paint: {"fill-color": "#f1f0eb", "fill-opacity": .82}});
+      tmap.addLayer({id: "terr-line", type: "line", source: "terr", paint: {
+        "line-color": ["case", ["boolean", ["feature-state", "sel"], false], "#15181c", ["boolean", ["feature-state", "hot"], false], "#1f5fd6", "#ffffff"],
+        "line-width": ["case", ["boolean", ["feature-state", "sel"], false], 2.4, ["boolean", ["feature-state", "hot"], false], 2, .8]}});
+      tmap._ready = true;
+      paintMap();
+      tmap._sel = sel; tmap.setFeatureState({source: "terr", id: sel}, {sel: true});
+      var hot = null, pop = new maplibregl.Popup({closeButton: false, closeOnClick: false, offset: 12, maxWidth: "280px"});
+      tmap.on("mousemove", "terr-fill", function (e) {
+        var k = e.features[0].properties.k, t = TK[k]; tmap.getCanvas().style.cursor = "pointer";
+        if (k !== hot) { if (hot) tmap.setFeatureState({source: "terr", id: hot}, {hot: false}); hot = k; tmap.setFeatureState({source: "terr", id: k}, {hot: true}); }
+        if (!t) return;
+        pop.setLngLat(e.lngLat).setHTML('<div class="pop"><div class="h">' + esc(label(t)) + " <span class=\"muted\">" + t.st + '</span></div><div class="f"><span>Greysteel <b>' + (t.b ? pct(t.sh, 0) : "—") + "</b></span><span>" + n0(t.b) + " brokered</span></div>" +
+          '<div class="a">Missed ' + money(t.missed) + (t.comp ? " · top: " + esc(t.comp.k) : "") + (t.lead ? "<br>Lead: " + esc(t.lead) : "") + "</div></div>").addTo(tmap);
+      });
+      tmap.on("mouseleave", "terr-fill", function () { if (hot) tmap.setFeatureState({source: "terr", id: hot}, {hot: false}); hot = null; tmap.getCanvas().style.cursor = ""; pop.remove(); });
+      tmap.on("click", "terr-fill", function (e) { select(e.features[0].properties.k, false); });
+    }).catch(function (e) { console.error("territory map:", e); });
+  });
 }
 function setAtlasPeriod(p) {
   var q = [p === "12m" ? "" : "p=" + p, V.amh ? "mh=1" : ""].filter(Boolean).join("&");
@@ -1996,12 +2192,14 @@ async function boot() {
   progress(.1);
   var app = $("app");
   app.innerHTML = '<div class="boot"><div><b>Loading sales</b>One moment.</div></div>';
-  var statics = Promise.all([fetch("regions.json?v=2").then(function (r) { return r.json(); }), fetch("dc-wards.geojson?v=1").then(function (r) { return r.json(); })]);
+  var statics = Promise.all([fetch("regions.json?v=3").then(function (r) { return r.json(); }), fetch("dc-wards.geojson?v=1").then(function (r) { return r.json(); })]);
   var man = await api("/" + ROUTE_BASE + "/manifest?load=1");
   D.files = man.files || {};
   progress(.3);
   var get = function (f) { return api("/" + ROUTE_BASE + "/data/" + f + (D.files[f] ? "?v=" + D.files[f] : "")).then(function (j) { progress(.7); return j; }); };
-  var got = await Promise.all([get("sales.json"), get("owners.json"), D.files["imports.json"] ? get("imports.json") : Promise.resolve({imports: []}), statics]);
+  var got = await Promise.all([get("sales.json"), get("owners.json"), D.files["imports.json"] ? get("imports.json") : Promise.resolve({imports: []}), statics,
+    D.files["coverage.json"] ? get("coverage.json").catch(function () { return {}; }) : Promise.resolve({})]);
+  D.coverage = got[4].coverage || {};
   D.regions = got[3][0]; D.wards = got[3][1];
   D.sales = (got[0].sales || []).map(derive);
   D.owners = got[1].owners || []; D.imports = got[2].imports || [];

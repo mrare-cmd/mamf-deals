@@ -235,6 +235,7 @@ main { outline: none; }
 .ledger-foot { display: flex; justify-content: space-between; padding: 10px 4px 0; font-size: 12px; color: var(--ink-3); }
 
 .latest { margin-top: 32px; }
+.page > .latest { margin-top: 40px; max-width: 760px; }
 .latest .row {
   display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 14px; padding: 10px 4px;
   border-bottom: 1px solid var(--rule); cursor: pointer; align-items: baseline;
@@ -605,3 +606,44 @@ a.bkrow:hover { background: var(--surface); }
 /* the firm names stay in view while a narrow screen scrolls the heatmap sideways */
 .hm td.f, .hm th.f { position: sticky; left: 0; z-index: 1; background: var(--paper); }
 .hm tr.gs td.f { background: var(--blue-wash); }
+
+/* --------------------------------------------------------------- territories (front page, 2026-12-01) */
+.terr { margin-top: 40px; scroll-margin-top: calc(var(--top) + 12px); }
+.terr-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr); gap: 24px; align-items: start; margin-bottom: 22px; }
+.terr-map { position: relative; }
+.terr-gl { height: 500px; border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; background: var(--sunk); }
+.terr-key { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+.terr-key i { display: inline-block; width: 120px; height: 8px; border-radius: 2px; }
+.terr-det { border: 1px solid var(--rule); border-radius: var(--r); background: var(--surface); padding: 16px 18px; }
+.td-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.td-h h3 { margin: 0; font: 650 20px/1.2 var(--sans); letter-spacing: -.01em; }
+.td-lead { margin: 10px 0 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 8px 10px; background: var(--blue-wash); border-radius: var(--r); }
+.td-lead b { color: var(--blue-ink); font-weight: 650; }
+.td-lead input { height: 30px; border: 1px solid var(--rule-2); border-radius: var(--r); padding: 0 8px; font: inherit; min-width: 180px; flex: 1; }
+.btn.sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.td-kpi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.td-kpi div b { display: block; font: 650 20px/1.2 var(--sans); }
+.td-kpi div span { font-size: 12px; color: var(--ink-3); }
+.td-kpi .gs b { color: var(--blue-ink); }
+.td-kpi .miss { grid-column: 1 / -1; }
+.td-kpi .miss b { color: #a4502f; }
+.td-kpi .up, .terr-t .up { color: var(--up); }
+.td-kpi .down, .terr-t .down { color: var(--down); }
+.td-firms { padding: 12px 0 4px; }
+.td-firms .small { margin-bottom: 6px; }
+.tf { display: grid; grid-template-columns: minmax(0, 1.4fr) 1fr 40px 32px; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
+.tf .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.tf .bar { height: 8px; background: var(--sunk); border-radius: 2px; overflow: hidden; }
+.tf .bar i { display: block; height: 100%; background: var(--ink-3); }
+.tf .num { text-align: right; }
+.tf.gs .nm { color: var(--blue-ink); font-weight: 650; }
+.tf.gs .bar i { background: var(--blue); }
+.td-go { display: flex; gap: 18px; padding-top: 12px; border-top: 1px solid var(--rule); margin-top: 8px; font-size: 13px; }
+.terr-t tr.on td { background: var(--blue-wash); }
+.terr-t td.lead { color: var(--blue-ink); white-space: nowrap; }
+.terr-t td.gsc { color: var(--blue-ink); }
+.terr-t td.miss { color: #a4502f; font-weight: 600; }
+@media (max-width: 980px) {
+  .terr-grid { grid-template-columns: 1fr; }
+  .terr-gl { height: 380px; }
+}
